@@ -30,7 +30,7 @@ chmod +x bao_flash.sh
 Required [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uvx --from git+https://github.com/ArmstrongSubero/dabao-sdk dabao-serial-flash <PORT> <uf2_file>
+uvx --refresh --from git+https://github.com/ArmstrongSubero/dabao-sdk dabao-serial-flash <PORT> <uf2_file>
 ```
 
 ## Requirements
