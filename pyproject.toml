@@ -1,6 +1,6 @@
 [build-system]
-requires = ["pdm-backend"]
-build-backend = "pdm.backend"
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "dabao-sdk-tools"
@@ -12,20 +12,24 @@ requires-python = ">=3.12"
 dependencies = [
     "pyserial",
     "pure25519",
+    "reportlab",
 ]
 
 [project.urls]
 Homepage = "https://github.com/ArmstrongSubero/dabao-sdk"
 
 [project.scripts]
-dabao-audit-addresses = "audit_addresses:main"
-dabao-serial-flash = "serial_flash:main"
-dabao-sign-and-uf2 = "sign_and_uf2:main"
+dabao-audit-addresses = "dabao_sdk_tools.audit_addresses:main"
+dabao-serial-flash = "dabao_sdk_tools.serial_flash:main"
+dabao-sign-and-uf2 = "dabao_sdk_tools.sign_and_uf2:main"
+dabao-board-vs-emu = "dabao_sdk_tools.board_vs_emu:main"
 
-[tool.pdm.build]
-package-dir = "tools"
-includes = [
-    "tools/audit_addresses.py",
-    "tools/serial_flash.py",
-    "tools/sign_and_uf2.py",
+[tool.setuptools]
+packages = [
+    "dabao_sdk_tools",
+    "dabao_sdk_tools.emu",
 ]
+package-dir = {"dabao_sdk_tools" = "tools"}
+
+[tool.setuptools.package-data]
+"dabao_sdk_tools.emu" = ["*.sh", "fw/*"]
