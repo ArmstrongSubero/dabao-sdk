@@ -21,5 +21,10 @@ jobs:
       - name: Install dabao-sdk-tools
         run: pip install .
 
-      - name: Run smoke test
+      - name: Run smoke test (pip install)
         run: python tests/smoke_test.py
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Run smoke test (uvx)
+        run: python tests/smoke_test.py --uvx

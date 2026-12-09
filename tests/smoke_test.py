@@ -14,8 +14,12 @@ Verifies, on any OS, that an installed package (pip install .) works:
 Usage:
     pip install .
     python tests/smoke_test.py
+
+    # or, without installing, via an ephemeral uvx environment:
+    python tests/smoke_test.py --uvx
 """
 
+import argparse
 import os
 import shutil
 import struct
@@ -39,6 +43,7 @@ SEALED_MAGIC = b"ymuy3oaB"
 SEALED_MAGIC_OFFSET = 0x88
 
 PASSED = []
+USE_UVX = False
 
 
 def ok(name):
@@ -52,10 +57,16 @@ def fail(message):
 
 
 def tool(name):
+    """Return the command prefix that invokes the given console script."""
+    if USE_UVX:
+        uvx = shutil.which("uvx")
+        if uvx is None:
+            fail("uvx not found on PATH. Install uv first (https://docs.astral.sh/uv/).")
+        return [uvx, "--from", str(REPO_ROOT), name]
     path = shutil.which(name)
     if path is None:
         fail(f"{name} not found on PATH. Run 'pip install .' first.")
-    return path
+    return [path]
 
 
 def run(args, **kwargs):
@@ -64,7 +75,7 @@ def run(args, **kwargs):
 
 def test_audit_clean(tmp):
     example = REPO_ROOT / "examples" / "blink"
-    result = run([tool("dabao-audit-addresses"), str(example)])
+    result = run(tool("dabao-audit-addresses") + [str(example)])
     if result.returncode != 0:
         fail(f"audit of clean example failed:\n{result.stdout}{result.stderr}")
     ok("audit accepts clean example")
@@ -77,7 +88,7 @@ def test_audit_forbidden(tmp):
         "#include <stdint.h>\n"
         "volatile uint32_t *p = (uint32_t *)0x40000000; /* RRC, kills boards */\n"
     )
-    result = run([tool("dabao-audit-addresses"), str(bad_dir)])
+    result = run(tool("dabao-audit-addresses") + [str(bad_dir)])
     if result.returncode == 0:
         fail("audit did not flag a forbidden address (0x40000000)")
     if "0x40000000" not in result.stdout:
@@ -92,8 +103,8 @@ def test_sign_and_uf2(tmp):
     fw_bin.write_bytes(firmware)
 
     result = run(
-        [
-            tool("dabao-sign-and-uf2"),
+        tool("dabao-sign-and-uf2")
+        + [
             str(fw_bin),
             str(fw_uf2),
             hex(BASE_ADDR),
@@ -132,7 +143,7 @@ def test_sign_and_uf2(tmp):
 
 
 def test_serial_flash_usage(tmp):
-    result = run([tool("dabao-serial-flash")])
+    result = run(tool("dabao-serial-flash"))
     if result.returncode == 0:
         fail("serial_flash with no arguments should exit non-zero")
     if "Usage" not in result.stdout + result.stderr:
@@ -141,13 +152,24 @@ def test_serial_flash_usage(tmp):
 
 
 def test_board_vs_emu_help(tmp):
-    result = run([tool("dabao-board-vs-emu"), "--help"])
+    result = run(tool("dabao-board-vs-emu") + ["--help"])
     if result.returncode != 0:
         fail(f"board_vs_emu --help failed:\n{result.stdout}{result.stderr}")
     ok("board_vs_emu --help works")
 
 
 def main():
+    global USE_UVX
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--uvx",
+        action="store_true",
+        help="run the tools via 'uvx --from <repo>' instead of installed entry points",
+    )
+    USE_UVX = parser.parse_args().uvx
+    if USE_UVX:
+        print(f"Running tools via: uvx --from {REPO_ROOT}\n")
+
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         test_audit_clean(tmp)
