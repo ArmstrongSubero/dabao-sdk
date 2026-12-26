@@ -2,14 +2,9 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * UART driver for the Baochip-1x UDMA UART subsystem.
- *
- * Transmit uses UDMA DMA transfers through an IFRAM buffer.
- * Receive uses the polling path (REG_VALID / REG_DATA).
- *
- * The blocking transmit waits by the millisecond tick, scaled to the
- * chunk length and the baud rate. A fixed poll count gave up before a
- * full chunk had left the wire, and the rest of the data was dropped.
+ * UART driver for the Baochip-1x
+ * Transmit uses DMA from IFRAM, receive is polled.
+ * Timeouts scale with the length and baud rate.
  */
 
 #include "hardware/uart.h"
@@ -37,9 +32,7 @@
 #define UART_ERROR_TIMEOUT        -5
 #endif
 
-/* One TX DMA buffer per instance, in IFRAM. The UDMA engine cannot read
- * from normal SRAM, and a shared buffer would let a console print replace
- * the bytes another UART is still sending. */
+/* One TX buffer per instance, in IFRAM since the DMA cannot read SRAM */
 static uint8_t uart_tx_buf[UART_INSTANCE_COUNT][UART_TX_BUF_SIZE]
     __attribute__((section(".dma_buffers")));
 
@@ -74,12 +67,7 @@ static inline volatile uint32_t *uart_reg(uint inst, uint offset)
     return (volatile uint32_t *)(uart_base[inst] + offset);
 }
 
-/*
- * Detect perclk from boot1's UART2 configuration.
- *
- * boot1 sets up UART2 at 1 Mbaud. The divider in SETUP[31:16]
- * equals perclk / 1_000_000, so perclk = divider * 1_000_000.
- */
+/* boot1 leaves UART2 at 1 Mbaud, so perclk is its divider times 1 MHz */
 static uint32_t detect_perclk(void)
 {
     uint32_t setup;
@@ -95,12 +83,7 @@ static uint32_t detect_perclk(void)
     return 99000000UL;   /* perclk is 99 MHz on the Baochip-1x */
 }
 
-/*
- * Time allowed for a transmit of the given length: twice what the bytes
- * need on the wire at the instance's present baud rate, plus a margin.
- * The baud rate is read back from the divider in SETUP, so it is right
- * for a UART that boot1 set up and uart_init never touched.
- */
+/* Twice the time the bytes need, plus a margin */
 static uint32_t uart_tx_timeout_ms(uint instance, uint32_t bytes)
 {
     uint32_t div = *uart_reg(instance, UDMA_UART_SETUP_OFFSET) >> 16;
@@ -124,10 +107,7 @@ static uint32_t uart_tx_timeout_ms(uint instance, uint32_t bytes)
     return UART_TX_MARGIN_MS + (2u * wire_ms);
 }
 
-/*
- * Wait until the TX DMA channel is free and the shifter is idle.
- * Returns true when both are, false if timeout_ms passed first.
- */
+/* Wait until the DMA and the shifter are idle. Returns false on a timeout. */
 static bool uart_tx_wait_idle(uint instance, uint32_t timeout_ms)
 {
     volatile uint32_t *tx_cfg = uart_reg(instance, UDMA_TX_CFG_OFFSET);
@@ -425,24 +405,17 @@ uint32_t uart_get_perclk(void)
 }
 
 /**
- * @brief Start a non-blocking UART transmit via UDMA.
+ * @brief Start a UART transmit and return at once.
  *
- * The data is copied into an internal IFRAM staging buffer before this function
- * returns. Therefore, the caller's data buffer does not need to remain valid
- * after this call.
- *
- * This simple async API supports one transfer of up to 256 bytes at a time.
- *
+ * data is copied, so it can be reused after the call.
  * @param[in] instance UART peripheral index. Valid range: 0-3.
  * @param[in] data Buffer to transmit. Must not be NULL.
  * @param[in] len Number of bytes to send. Valid range: 1-256.
- *
  * @return UART_OK if the transfer started.
  * @return UART_ERROR_INVALID if instance is invalid.
  * @return UART_ERROR_NULL if data is NULL.
  * @return UART_ERROR_SIZE if len is zero or greater than 256.
  * @return UART_ERROR_BUSY if a transfer is already active.
- *
  * @req REQ-DABAO-UART-0006
  */
 int uart_write_async(uint instance, const uint8_t *data, uint32_t len)

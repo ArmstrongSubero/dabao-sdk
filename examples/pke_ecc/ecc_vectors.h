@@ -1,10 +1,7 @@
 /*
- * ecc_vectors.h: expected answers for pke_ecc.c
- *
- * Generated with Python from a fixed seed. Curve points are x then y,
- * each coordinate a little endian array of 32 bit words. X25519 and
- * Ed25519 values are little endian bytes. The X25519 values are the
- * RFC 7748 section 6.1 test vectors.
+ * ecc_vectors.h
+ * Test vectors, X25519 from RFC 7748 section 6.1
+ * Points are x then y in little endian 32 bit words.
  */
 
 static const uint32_t P256_KA[8] = {

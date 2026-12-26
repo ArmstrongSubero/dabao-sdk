@@ -1,26 +1,11 @@
 #!/usr/bin/env python3
 """
-sce_model.py: a functional model of the Baochip-1x SCE PKE, ALU and
-internal DMA channel, for baochip_emu.py.
+sce_model.py: model of the SCE PKE, ALU and internal DMA for baochip_emu.py
+Computes the answers itself, from what the CrossBar Daric SDK drivers read
+and write. It checks the driver, not the silicon.
 
 Copyright (c) 2026 Armstrong Subero
 SPDX-License-Identifier: Apache-2.0
-
-The semantics come from reading the CrossBar Daric SDK drivers (pke_rsa.c,
-pke_curve.c, alu.c, sdma.c): what each function code reads, from which
-segment and offset, and where it leaves its result. The model computes
-the mathematical answer itself, so a driver that passes here moves the
-right operands to the right places and waits correctly. It says nothing
-about whether the silicon behaves the way the vendor code assumes.
-
-Internal representations (the hardware's Montgomery and projective forms)
-are modelled as plain affine values padded to the same sizes, which is
-enough to check that intermediate results are copied where the next step
-expects them.
-
-Watched: any CPU write into SCE RAM outside the PKE segments
-(0x40020800 to 0x40021BFF) while an operation is in flight is reported,
-because it would land on the hash, AES or RNG buffers.
 """
 
 import math

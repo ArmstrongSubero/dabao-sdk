@@ -1,14 +1,8 @@
 /*
- * ticktimer.c - 64-bit millisecond counter
+ * ticktimer.c
+ * Read the 64 bit millisecond counter and use its alarm
  *
- * The TickTimer is a free-running 64-bit counter clocked from ACLK.
- * It increments once per CLOCKS_PER_TICK cycles, giving a millisecond
- * resolution timebase. This is what delay_ms() and millis() use internally.
- *
- * This example shows direct register access and demonstrates the
- * MSLEEP_TARGET alarm feature.
- *
- * Wiring:
+ * Wiring
  *   PB1  --> LED --> 330R --> GND
  *   PB14 --> USB-serial RX
  */

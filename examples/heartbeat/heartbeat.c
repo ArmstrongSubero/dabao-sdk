@@ -1,13 +1,8 @@
 /*
- * heartbeat.c - D11CTIME heartbeat timer
+ * heartbeat.c
+ * Blink an LED from the D11CTIME heartbeat bit
  *
- * The D11CTIME is the simplest timer on the Baochip-1x. Write an interval
- * (in ACLK cycles) to the CONTROL register. Bit 0 of HEARTBEAT toggles
- * each time the interval expires. No interrupt, just poll.
- *
- * This is useful as a low-cost periodic flag without needing interrupts.
- *
- * Wiring:
+ * Wiring
  *   PB1  --> LED --> 330R --> GND
  *   PB14 --> USB-serial RX
  */
@@ -25,13 +20,7 @@ int main(void)
 
     mini_printf("\r\nD11CTIME Heartbeat Demo\r\n\r\n");
 
-    /*
-     * Set the heartbeat interval.
-     * ACLK = 350 MHz. For a 1 Hz toggle (0.5 Hz blink):
-     *   interval = 350,000,000 cycles
-     * For a 2 Hz toggle (1 Hz blink):
-     *   interval = 175,000,000 cycles
-     */
+    /* ACLK is 350 MHz, toggle twice a second */
     uint32_t interval = ACLK_HZ / 2;  /* 2 Hz toggle = 1 Hz blink */
     D11CTIME_CONTROL = interval;
 

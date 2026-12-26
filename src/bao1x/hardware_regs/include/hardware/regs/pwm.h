@@ -2,11 +2,7 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * PWM register offsets for the Baochip-1x.
- * Base address: PWM_BASE (0x50120000)
- *
- * The chip has 4 PWM slices (PWM0-PWM3), each with 4 output channels.
- * PWM1 channels map to PB0-PB3 (AF3). PWM2 channels map to PC0-PC3 (AF3).
+ * PWM register offsets from PWM_BASE (0x50120000)
  */
 
 #ifndef _HARDWARE_REGS_PWM_H
@@ -46,8 +42,7 @@
 /* CONFIG register fields */
 #define PWM_CFG_CLKSEL_REF     (0 << 11)
 #define PWM_CFG_CLKSEL_FLL     (1 << 11)
-/* UPDOWNSEL: 0 counts up and down (centre aligned), 1 counts up and resets
- * (edge aligned). Names follow the vendor HAL. */
+/* 0 counts up and down, 1 counts up and resets. Names follow the vendor. */
 #define PWM_CFG_UPDOWN_UPDN    (0 << 12)
 #define PWM_CFG_UPDOWN_UP      (1 << 12)
 #define PWM_CFG_PRESC(n)       (((n) & 0xFF) << 16)

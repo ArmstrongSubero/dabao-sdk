@@ -1,12 +1,10 @@
 /*
- * pwm.c - LED breathing on PB1
+ * pwm.c
+ * Fade an LED on PB1
  *
- * Fades an LED connected to PB1 using PWM slice 1, channel 1.
- * The LED smoothly ramps up and down in brightness.
- *
- * Wiring:
+ * Wiring
  *   PB1 (header pin 29) --> LED --> 330R --> GND
- *   PB14 --> USB-serial RX (for serial output)
+ *   PB14 --> USB-serial RX
  */
 
 #include "bao.h"

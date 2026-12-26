@@ -1,14 +1,8 @@
 /*
- * spi_async.c - Non-blocking SPI transfer demo
+ * spi_async.c
+ * SPI loopback in the background while the LED blinks
  *
- * Demonstrates async SPI: the CPU kicks off a full-duplex SPI DMA
- * transfer and does other work (toggles LED, counts cycles) while
- * the transfer runs in the background.
- *
- * This example does a loopback test: connect MOSI (PC1) to MISO (PC2)
- * with a jumper wire. Data sent out MOSI comes back on MISO.
- *
- * Wiring:
+ * Wiring
  *   PC0 = SPI2 CLK  (header pin 14)
  *   PC1 = SPI2 MOSI (header pin 12) --+
  *   PC2 = SPI2 MISO (header pin 11) --+ (loopback jumper)

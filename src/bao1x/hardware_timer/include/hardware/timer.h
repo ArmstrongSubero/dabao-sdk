@@ -2,14 +2,8 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Timer and interrupt system for the Baochip-1x.
- *
- * The VexRiscv uses a custom interrupt controller with 20 "IRQ arrays".
- * Timer0 has its own dedicated interrupt line (IRQ 30).
- *
- * Timer0 is a simple down-counter clocked from ACLK (350 MHz).
- * It generates an interrupt when the count reaches zero and
- * automatically reloads.
+ * Timer driver for the Baochip-1x
+ * Timer0 counts down from ACLK (350 MHz) and reloads, on IRQ 30.
  */
 
 #ifndef _HARDWARE_TIMER_H
@@ -22,9 +16,7 @@
 extern "C" {
 #endif
 
-/* VexRiscv custom interrupt CSRs. With BAO_MMU the inline helpers below
- * use the supervisor arrays SIM and SIP and sie, sstatus and scause
- * instead (see bao/platform.h); the names stay as they were. */
+/* VexRiscv interrupt CSRs, the sandbox build uses the supervisor ones */
 #define CSR_MIM             0xBC0
 #define CSR_MIP_VEX         0xFC0
 
@@ -50,11 +42,7 @@ static inline uint32_t csr_read_mcause(void) {
     return val;
 }
 
-/*
- * Start Timer0 with a periodic interrupt at the given interval.
- * The timer counts down from (ACLK/1000)*ms and auto-reloads.
- * Enables the Timer0 interrupt in MIM and sets mstatus.MIE.
- */
+/* Interrupt every ms milliseconds, turns on Timer0 and global interrupts */
 static inline void timer0_start_periodic_ms(uint32_t ms)
 {
     uint32_t cycles = (ACLK_HZ / 1000) * ms;

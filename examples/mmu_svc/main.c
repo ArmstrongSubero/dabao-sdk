@@ -1,23 +1,9 @@
 /*
- * main.c: machine mode services and interrupts under the BAO_MMU sandbox
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Built with the SDK's BAO_MMU sandbox (the file bao_mmu next to this one
- * selects it). From supervisor mode it
- *
- *   hashes "abc" with the SDK SHA driver, which runs in machine mode
- *   behind an ecall, and prints the digest (FIPS 180-2 vector);
- *   draws two words from the TRNG the same way;
- *   takes Timer0 interrupts through the SDK irq code, delegated to
- *   supervisor mode, and counts them;
- *   prints satp and reads the root page table, which is mapped read only;
- *   finally passes the page table as the digest buffer, which the service
- *   dispatcher must refuse with a report naming the pointer, then halt.
- *
- * Only SDK driver calls reach the SCE. The refused call, if it went
- * through, would write 32 bytes over unused root entries in SRAM.
+ * MMU sandbox, SHA, TRNG and Timer0 from supervisor mode
+ * Ends with a bad pointer that the service call refuses.
  */
 
 #include "bao.h"

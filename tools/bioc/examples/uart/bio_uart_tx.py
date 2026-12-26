@@ -1,0 +1,12 @@
+# bio_uart_tx.py: BIO core program built from uart_tx.c by bioc.py
+#
+# 23 words, 92 of 4096 bytes.
+
+import array
+
+bio_uart_tx = array.array("I", [
+    0x00001137, 0x008000EF, 0x0000006F, 0x00080713, 0x00070D13, 0x00070B13,
+    0x00070C13, 0xFFF74613, 0x00080793, 0x00179793, 0x1FE7F793, 0x2007E793,
+    0x00A00693, 0x00000A13, 0x0017F593, 0x00058C63, 0x00070B13, 0xFFF68693,
+    0x0017D793, 0xFE0694E3, 0xFD1FF06F, 0x00060B93, 0xFEDFF06F,
+])

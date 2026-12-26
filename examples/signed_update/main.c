@@ -1,26 +1,15 @@
 /*
- * main.c - Signed update demo
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Checks an Ed25519 signature on an incoming image before storing it in
- * RRAM, and refuses an image that is damaged, signed by another key or
- * older than the one already stored.
+ * Checks an Ed25519 signature on an image before storing it in RRAM
+ * Images are stored and never run. Run it twice to see release 2 kept.
  *
- * An image is a 16 byte header (magic, version, payload length, reserved),
- * the payload and a 64 byte signature over the header and payload. Two
- * slots in runtime storage hold images. A new image always goes into the
- * slot that does not hold the current one, so a power loss in the middle
- * of a write leaves the current image intact.
+ *   header     16 bytes, magic, version, length, reserved
+ *   payload
+ *   signature  64 bytes over the header and payload
  *
- * The images are stored and checked only. Nothing here runs them, and the
- * program image, boot0 and boot1 are never written.
- *
- * Run it twice. The second run finds release 2 already stored and accepts
- * nothing.
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB-serial RX
  */
 

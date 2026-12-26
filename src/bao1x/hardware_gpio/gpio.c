@@ -10,11 +10,8 @@
 #include "sevs_runtime.h"
 
 /*
- * The CRAFSEL registers are arranged as 12 registers covering 6 ports,
- * 2 registers per port (low 8 pins, high 8 pins). Each pin gets 2 bits.
- *
- * The output, output-enable, pull-up, and input registers are 1 per port,
- * 1 bit per pin, in arrays of 6.
+ * CRAFSEL has 2 registers per port, 2 bits per pin.
+ * The other registers have one per port.
  */
 
 /** @brief Number of GPIO ports on the Baochip-1x. */

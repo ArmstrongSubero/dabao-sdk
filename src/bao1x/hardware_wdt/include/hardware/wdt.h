@@ -2,9 +2,7 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Watchdog timer API for the Baochip-1x.
- * The WDT counts down from a load value. If it reaches zero
- * without being fed, it triggers an IRQ and/or system reset.
+ * Watchdog driver for the Baochip-1x
  */
 
 #ifndef _HARDWARE_WDT_H
@@ -17,13 +15,8 @@ extern "C" {
 #endif
 
 /*
- * Start the watchdog.
- *
- * timeout_ms is the FEED DEADLINE. The SP805 escalates in two stages:
- * the first expiry raises an interrupt and reloads, the second asserts
- * reset. So the chip resets at 2 * timeout_ms after the last feed.
- *
- * Maximum is about 98 seconds; larger values are clamped.
+ * Start the watchdog, feed it within timeout_ms.
+ * The chip resets at 2 * timeout_ms after the last feed. Up to 98 seconds.
  */
 void wdt_start(uint32_t timeout_ms);
 

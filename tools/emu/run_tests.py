@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
 """
-run_tests.py: drive fw/test.elf through baochip_emu.py and check results.
+run_tests.py: run fw/test.elf through baochip_emu.py and check the results
 
 Copyright (c) 2026 Armstrong Subero
 SPDX-License-Identifier: Apache-2.0
 
 Usage:
   python3 run_tests.py [fw/test.elf]
-
-Case 0 runs the guard and trap checks to test_done and compares results[].
-Cases 1..5 and 9 must stop in sevs_target_halt with a crash record for the
-expected source line. Cases 6..8 are rig self tests: the firmware behaves
-like a careless application and the model must refuse the access.
 """
 
 import struct
@@ -143,9 +138,15 @@ def main():
     allok &= run_halt_case(4, 'bio_dma.c', 'bio_dma_start')
     allok &= run_halt_case(5, 'bio.c', 'bio_load_code')
     allok &= run_halt_case(9, 'bio.c', 'bio_allow_range')
-    allok &= run_self_test(6, 'boot0/boot1')
-    allok &= run_self_test(7, 'RRC touched')
-    allok &= run_self_test(8, 'security region')
+    allok &= run_halt_case(10, 'bio.c', 'bio_allow_range')
+    allok &= run_halt_case(14, 'rram.c', 'rram_read')
+    allok &= run_halt_case(15, 'rram.c', 'rram_read')
+    allok &= run_halt_case(16, 'bio.c', 'bio_allow_range')
+    allok &= run_self_test(6, 'exception 15')
+    allok &= run_self_test(7, 'exception 13')
+    allok &= run_self_test(8, 'exception 13')
+    allok &= run_self_test(11, 'exception 13')
+    allok &= run_self_test(12, 'exception 15')
     print("ALL PASS" if allok else "FAILURES")
     sys.exit(0 if allok else 1)
 

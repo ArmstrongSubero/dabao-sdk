@@ -2,18 +2,8 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Ed25519 (RFC 8032 section 5.1, pure) for the Baochip-1x.
- *
- * Point multiplication and addition run on the PKE through the PKE
- * driver's Ed25519 point functions, which take affine points as 32 byte
- * little endian coordinates. Encoding and decoding of points (5.1.2 and
- * 5.1.3, with the square root of 5.1.3 step 2 on the PKE's modular
- * exponent), the clamping of the secret scalar and the reductions mod L
- * are done here: wide values go through the ALU divider, products mod L
- * and mod p through the PKE's modular functions. SHA-512 is the SCE hash
- * engine through the SHA driver. No register is touched here.
- *
- * Nothing here is constant time.
+ * Ed25519 (RFC 8032) on the PKE, ALU and SHA drivers
+ * Not constant time.
  */
 
 #include "bao/platform.h"
@@ -54,8 +44,7 @@ static const uint32_t ED_ZERO[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 #define TRY(x) do { rc = (x); if (rc != SIGN_OK) goto done; } while (0)
 #define HW(x)  (((x) == 0) ? SIGN_OK : SIGN_ERR_HW)
 
-/* out = the little endian number in bytes (4 * words long) mod L, on the
- * ALU divider. out is 8 words. */
+/* A little endian number mod L, out is 8 words */
 static int reduce_l(const uint8_t *bytes, uint32_t words, uint32_t *out)
 {
     uint32_t x[SIGN_MAX_WORDS], rw = 0;
@@ -91,8 +80,7 @@ static bool is_identity(const pke_ed_point_t *pt)
     return acc == 0;
 }
 
-/* 5.1.2: y little endian with the low bit of x in bit 255. The engine's
- * coordinates are brought below p first. */
+/* Encode a point, y with the low bit of x in bit 255 (5.1.2) */
 static void encode(const pke_ed_point_t *pt, uint8_t out[32])
 {
     uint32_t x[8], y[8];
@@ -104,12 +92,7 @@ static void encode(const pke_ed_point_t *pt, uint8_t out[32])
     out[31] |= (uint8_t)((x[0] & 1u) << 7);
 }
 
-/*
- * 5.1.3. SIGN_BAD when y is not below p, when (y^2 minus 1) / (d y^2 + 1)
- * has no square root, or when x is 0 and its sign bit is set. The root is
- * x = u v^3 (u v^7)^((p minus 5) / 8) with u = y^2 minus 1, v = d y^2 + 1,
- * times sqrt(minus 1) when v x^2 = minus u.
- */
+/* Decode a point, RFC 8032 5.1.3. Returns SIGN_BAD if it is not valid. */
 static int decode(const uint8_t in[32], pke_ed_point_t *pt)
 {
     uint32_t y[8], u[8], v[8], v3[8], t[8], x[8], c[8];
@@ -159,8 +142,7 @@ done:
     return rc;
 }
 
-/* out = k B and out = k P for a scalar below L, with 0 and the identity
- * handled here so the engine never sees them. */
+/* k B and k P. 0 and the identity are handled here. */
 static int mul_base(const uint32_t k[8], pke_ed_point_t *out)
 {
     uint8_t kb[32];
@@ -202,9 +184,7 @@ static int add_points(const pke_ed_point_t *a, const pke_ed_point_t *b, pke_ed_p
     return HW(pke_ed25519_point_add(a, b, out));
 }
 
-/* 5.1.5 steps 1 to 3: h = SHA-512(seed), s = the clamped first half,
- * A = s B encoded. h is left for the caller (its second half is the
- * prefix of 5.1.6). */
+/* Expand the seed, RFC 8032 5.1.5. The second half of h is the prefix. */
 static int expand(const uint8_t seed[32], uint8_t h[64], uint8_t pub[32])
 {
     pke_ed_point_t A;
@@ -258,10 +238,7 @@ int ed25519_public_key(const uint8_t seed[32], uint8_t pub[32])
     return wipe_engine(rc);
 }
 
-/*
- * 5.1.6: r = SHA-512(prefix || M) mod L, R = r B, k = SHA-512(R || A || M)
- * mod L, S = (r + k s) mod L, signature R || S.
- */
+/* Sign, RFC 8032 5.1.6 */
 int ed25519_sign(const uint8_t seed[32], const uint8_t *msg, uint32_t msg_len,
                  uint8_t sig[64])
 {
@@ -302,11 +279,7 @@ done:
     return rc;
 }
 
-/*
- * 5.1.7: S below L, A and R decode, k = SHA-512(R || A || M) mod L with R
- * and A as given, and [S]B = R + [k]A compared as encodings (the encoding
- * of a point below p is unique).
- */
+/* Verify, RFC 8032 5.1.7 */
 int ed25519_verify(const uint8_t pub[32], const uint8_t *msg, uint32_t msg_len,
                    const uint8_t sig[64])
 {

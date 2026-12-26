@@ -31,10 +31,7 @@ static inline volatile uint32_t *pwm_prefd_reg(uint slice)
 void pwm_init_pin(uint port, uint pin)
 {
 
-    /*
-     * Both PWM1 (PB0-PB3) and PWM2 (PC0-PC3) use AF3.
-     * Verified working on harware tests.
-     */
+    /* PB0 to PB3 and PC0 to PC3 are all AF3 */
     if ((port != GPIO_PORT_B && port != GPIO_PORT_C) || pin > 3)
         return;
 
@@ -56,15 +53,7 @@ uint16_t pwm_init(uint slice, uint32_t freq_hz)
     if (slice > 3) return 0;
     if (freq_hz == 0) return 0;
 
-    /*
-     * CLKSEL=0 selects PCLK (43.75 MHz). The PREFD register is not
-     * used in this mode. The prescaler in the CONFIG register (8-bit,
-     * bits [23:16]) divides PCLK further.
-     *
-     * timer_clock = PCLK / (prescaler + 1)
-     * frequency = timer_clock / period
-     *
-     */
+    /* frequency = PCLK / (prescaler + 1) / period, PCLK is 43.75 MHz */
     uint32_t pwm_clk = ACLK_HZ / 8;
 
     /* Enable this slice in the PWM clock gate */
@@ -74,11 +63,7 @@ uint16_t pwm_init(uint slice, uint32_t freq_hz)
     *pwm_reg(slice, PWM_CMD_OFFSET) = PWM_CMD_STOP | PWM_CMD_RESET;
     memory_fence();
 
-    /*
-     * Find prescaler and period values.
-     * Start with prescaler=0 (divide by 1). If period exceeds 16 bits,
-     * increase the prescaler until it fits.
-     */
+    /* Raise the prescaler until the period fits in 16 bits */
     uint32_t prescaler;
     uint32_t period = 0;
     for (prescaler = 0; prescaler < 256; prescaler++) {
@@ -86,24 +71,13 @@ uint16_t pwm_init(uint slice, uint32_t freq_hz)
         if (period <= 65535) break;
     }
 
-    /*
-     * If the loop ran to completion, prescaler is 256 on exit. The PRESC
-     * field is 8 bits, so writing 256 truncates to 0 and selects the
-     * fastest divider instead of the slowest. Clamp to the slowest
-     * settings the hardware can actually produce.
-     *
-     * Slowest reachable frequency is PCLK / 256 / 65535, about 2.61 Hz.
-     */
+    /* PRESC is 8 bits, so clamp to the slowest setting, about 2.61 Hz */
     if (prescaler > 255) {
         prescaler = 255;
         period = 65535;
     }
 
-    /* The counter runs 0..top inclusive, so a period of N ticks needs
-     * top = N - 1. Writing N as the top made every frequency one tick
-     * slow (and 50% duty slightly under 50%). A period of 1 tick cannot
-     * be expressed with a distinct set and clear point, so 2 is the
-     * smallest period used. */
+    /* The counter runs 0 to top, so top is N - 1. Smallest period is 2. */
     if (period < 2) period = 2;
 
     slice_period[slice] = (uint16_t)period;
@@ -111,11 +85,7 @@ uint16_t pwm_init(uint slice, uint32_t freq_hz)
     /* PREFD not used with CLKSEL=0, leave at zero */
     *pwm_prefd_reg(slice) = 0;
 
-    /*
-     * CLKSEL = 0: use PCLK directly.
-     * UPDOWNSEL = 1: count up and reset at threshold.
-     * PRESC: divide PCLK by (prescaler + 1).
-     */
+    /* Run from PCLK, count up and reset at the threshold */
     *pwm_reg(slice, PWM_CONFIG_OFFSET) = PWM_CFG_CLKSEL_REF
                                        | PWM_CFG_UPDOWN_UP
                                        | PWM_CFG_PRESC(prescaler);
@@ -155,13 +125,8 @@ void pwm_set_duty(uint slice, uint channel, uint16_t duty)
         duty = slice_period[slice];
 
     /*
-     * In sawtooth mode CLR_SET clears the output at the compare match and
-     * sets it at the end of the period, so a compare of duty - 1 keeps the
-     * output high for exactly duty ticks of the period. SET_CLR, used
-     * before, sets at the match and clears at the end, which gave the
-     * inverse duty (25% asked, 75% out) and the flash at the ends of a
-     * fade. 0% and 100% are constant levels: 0% clears at counter 0 and
-     * never sets, 100% sets at counter 0 and never clears.
+     * CLR_SET with duty - 1 gives exactly duty ticks high.
+     * 0% and 100% are constant levels.
      */
     uint32_t val;
     if (duty == 0) {

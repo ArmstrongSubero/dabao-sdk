@@ -8,66 +8,26 @@ SPDX-License-Identifier: Apache-2.0
 Usage:
   python3 audit_addresses.py <file or folder> [...]
 
-Exit status 0 when nothing is found, 1 when something is.
+Exit status is 1 when something is found.
 
-A read only probe of the RRAM controller at 0x40000000 destroyed a board.
-bao_forbidden.h catches a constant passed to BAO_READ32 or BAO_WRITE32, but
-nothing in a header can catch a raw pointer written by hand from a datasheet
-or an RTL listing. This sweeps the source text for hex literals inside these
-ranges, however they are used:
-
+Refused as hex literals, comments are ignored
   0x40000000 to 0x4000FFFF   RRC, the RRAM controller
   0x40040000 to 0x4007FFFF   CGU, sysctrl, EVC, WDT, ATIMER, AON, RTC
   0x60000000 to 0x6005FFFF   boot0 and boot1
   0x603DA000 to 0x603FFFFF   one way counters, access control, key slots
 
-It also refuses the SDK register macro names for those blocks (RRC_CR,
-RRC_BASE, CGU_*, PMU_*, AON_*, RTC_*, WDT_*, ATIMER_BASE, ATIMER_AO_BASE),
-the same list Rovari Studio checks. Comments are ignored.
+Also refused
+  the register macros for those blocks
+  writes of satp or of the whole mstatus, they turn the MMU block off
+  the BIO filter registers, use bio_allow_range()
 
-One exception is made, for the ATimer. Its two instances are the PULP
-apb_timer_unit (sysctrl/rtl/apbsys_intf.sv and aoperi.sv), nothing in the
-boot chain or Xous uses them, and they have been run on the board. Allowed are the ten register addresses of each instance,
-0x40043000 to 0x40043024 and 0x40063000 to 0x40063024 in steps of 4, and
-the fixed register macros AT0_*, AT1_*, AT0_AO_* and AT1_AO_* from
-hardware/regs/timer.h. ATIMER_BASE and ATIMER_AO_BASE stay refused, so an
-application can only name a register, never build an offset from the base.
-Any other address in those 4 KB pages, the watchdogs at 0x40041000 and
-0x40062000 and the EVC at 0x40044000 included, is still refused.
+The ATimer registers are allowed. A file that needs the rest goes in
+LOCK_ALLOWED below.
 
-A second exception sits inside the last range. The first two data slots,
-64 bytes at 0x603E0000 to 0x603E003F, hold the chip's public SERIAL_NUMBER
-and UUID. bunnie's bao1x-api declares both open to every boot stage, and
-reading them is how a program tells one board from another. A plain pointer
-cannot write RRAM, and rram_write_page refuses this region, so naming these
-two slots is allowed. Every other slot, the access control table and the
-counters stay refused.
-
-The watchdog and RTC drivers are approved to reach their blocks, and only
-through the driver API (wdt_start, wdt_feed, wdt_get_count, rtc_init,
-rtc_start, rtc_stop, rtc_set_time, rtc_get_time, rtc_set_divider,
-rtc_set_alarm, rtc_alarm_fired, rtc_clear_alarm, rtc_alarm_wake). The
-watchdog is ARM's CMSDK APB watchdog (sysctrl/rtl/apbsys_intf.sv, clocked
-from pclk in soc_top.sv); the driver uses 0x40041000 to 0x40041014 and the
-lock register at 0x40041C00, and its reset output only drives the reset
-generator. The RTC driver uses 0x40061000 to 0x4006101C and, through
-rtc_set_divider, the 14 bit 1 Hz divider CLK1HZ_FD at 0x40060004
-(ao/rtl/ao_sysctrl.sv). None of these can change boot0, boot1 or the RRAM.
-The power driver is approved the same way, through power_down only. It
-writes the PMU wake mask (0x40060008), the power down regulator settings
-PMUCRPD (0x40060018) and the power down key PDAR (0x40060044) in
-ao/rtl/ao_sysctrl.sv, and through rtc_alarm_wake the RTC interrupt mask
-(0x40061010). Power down holds the SoC in reset until an unmasked wake
-source rises or the RESET pin is pressed, then the chip boots again; it
-never writes the RRAM, and the 32 kHz clock select and the reset mask
-are left alone.
-An application calling those functions is not flagged; an application
-naming the registers or the WDT_*, RTC_* or AON_* macros itself still is.
-
-Run it on application code, not on the SDK. The SDK drivers reach some of
-these blocks on purpose and are reviewed separately.
+Run it on application code. The SDK drivers reach some of these on purpose.
 """
 
+import fnmatch
 import os
 import re
 import sys
@@ -80,6 +40,8 @@ REGIONS = (
 )
 
 NAMES = ("RRC_BASE", "RRC_CR", "ATIMER_BASE", "ATIMER_AO_BASE")
+DRIVER_ONLY = ("BAO_DRIVER_READ32", "BAO_DRIVER_WRITE32", "BAO_DRIVER",
+               "bao_open_read32", "bao_open_write32")
 NAME_PREFIXES = ("CGU_", "PMU_", "AON_", "RTC_", "WDT_")
 
 ATIMER_REGS = frozenset(base + off
@@ -88,14 +50,34 @@ ATIMER_REGS = frozenset(base + off
 
 PUBLIC_SLOTS = (0x603E0000, 0x603E0040)
 
+LOCK_ALLOWED = ("*/freertos/portable/portASM.S",
+                "*/freertos/portable/portContext.h",
+                "*/examples/guard_check/main.c",
+                "*/examples/bio_filter/main.c",
+                "*/mmu_vm/main.c",
+                "*/230[1-6]_*.c")
+
 EXTENSIONS = (".c", ".h", ".cpp", ".hpp", ".cc", ".rova", ".S", ".s", ".inc")
 
 _HEX = re.compile(r'\b0[xX]([0-9a-fA-F]{1,8})[uUlL]*\b')
+_DRIVER = re.compile(r'\b(' + '|'.join(DRIVER_ONLY) + r')\b')
+_ASM_ADDR = re.compile(r'\b(lui|li)\s+\w+\s*,\s*0[xX]([0-9a-fA-F]{1,8})\b')
+_CSR = r'(mstatus|satp|0x300|0x180)\b'
+_LOCK = tuple(re.compile(p, re.IGNORECASE) for p in (
+    r'\bcsrwi?\s+' + _CSR,
+    r'\bcsrrwi?\s+[^\s,]+\s*,\s*' + _CSR,
+    r'\bcsr[sc]i?\s+(satp|0x180)\b',
+    r'\bcsrr[sc]i?\s+[^\s,]+\s*,\s*(satp|0x180)\b',
+    r'\b(?:csr_?write|write_?csr)\s*\(\s*(?:csr_)?' + _CSR,
+    r'\b__set_(mstatus|satp)\b'))
+_BIO_LOCK = re.compile(r'\b(BIO_CONFIG_DISABLE_FILTER_(?:MEM|PERI)\b|'
+                       r'BIO_SFR_(?:FILTER_(?:BASE|BOUNDS)_[0-3]|(?:MEM|PERI)_GUTTER)'
+                       r'(?=\s*[|&^+-]?=(?!=)))')
 _NAME = re.compile(r'\b(' + '|'.join(NAMES) + r'|(?:' + '|'.join(NAME_PREFIXES) + r')[A-Z0-9_]+)\b')
 
 
-def _strip_comments(text):
-    """Blank out comments and string contents, keeping line numbers."""
+def _strip_comments(text, strings=False):
+    """Blank out comments, and string contents unless strings is set."""
     out = []
     i = 0
     n = len(text)
@@ -115,7 +97,8 @@ def _strip_comments(text):
             j = i + 1
             while j < n and text[j] != c and text[j] != '\n':
                 j += 2 if text[j] == '\\' else 1
-            out.append(c + ' ' * (j - i - 1) + (text[j] if j < n else ''))
+            inside = text[i + 1:j] if strings else ' ' * (j - i - 1)
+            out.append(c + inside + (text[j] if j < n else ''))
             i = j + 1
         else:
             out.append(c)
@@ -127,7 +110,7 @@ def _region(value):
     if value in ATIMER_REGS:
         return None
     if PUBLIC_SLOTS[0] <= value < PUBLIC_SLOTS[1]:
-        return None
+        return "the serial number and UUID slots, read them with bao_public_slot() from bao/bao_forbidden.h"
     for lo, hi, name in REGIONS:
         if lo <= value < hi:
             return name
@@ -142,6 +125,7 @@ def scan_file(path):
     except OSError:
         return []
     code = _strip_comments(raw)
+    with_strings = _strip_comments(raw, strings=True)
     raw_lines = raw.splitlines()
     hits = []
     for lineno, line in enumerate(code.splitlines(), 1):
@@ -153,6 +137,29 @@ def scan_file(path):
                              "0x%s is in %s" % (m.group(1).upper(), name)))
         for m in _NAME.finditer(line):
             hits.append((path, lineno, shown, "%s names a boot chain block" % m.group(1)))
+        for m in _DRIVER.finditer(line):
+            hits.append((path, lineno, shown, "%s is for the SDK's own drivers" % m.group(1)))
+    full = os.path.abspath(path).replace(os.sep, '/')
+    lock = not any(fnmatch.fnmatch(full, p) for p in LOCK_ALLOWED)
+    for lineno, line in enumerate(with_strings.splitlines(), 1):
+        for m in _ASM_ADDR.finditer(line):
+            value = int(m.group(2), 16)
+            if m.group(1) == 'lui':
+                value = (value << 12) & 0xFFFFFFFF
+            elif path.lower().endswith('.s'):
+                continue
+            name = _region(value)
+            if name:
+                hits.append((path, lineno, raw_lines[lineno - 1].strip(),
+                             "0x%08X is in %s" % (value, name)))
+        for m in filter(None, (p.search(line) for p in _LOCK if lock)):
+            hits.append((path, lineno, raw_lines[lineno - 1].strip(),
+                         "a write of %s can turn off the block on the boot chain region" % m.group(1)))
+    for lineno, line in enumerate(code.splitlines(), 1):
+        for m in _BIO_LOCK.finditer(line) if lock else ():
+            hits.append((path, lineno, raw_lines[lineno - 1].strip(),
+                         "%s can let a BIO core into the boot chain region, use bio_allow_range()"
+                         % m.group(1)))
     return hits
 
 
@@ -181,6 +188,8 @@ def main():
         print("%s:%d: %s" % (path, line, reason))
         print("    %s" % text)
     if hits:
+        if any("can turn off the block" in h[3] or "can let a BIO core" in h[3] for h in hits):
+            print("A program that has to do this goes in LOCK_ALLOWED in tools/audit_addresses.py.")
         print("%d forbidden address reference(s). Nothing should be built from this." % len(hits))
         sys.exit(1)
     print("No forbidden addresses found.")

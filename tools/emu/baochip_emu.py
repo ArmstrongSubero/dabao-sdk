@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-baochip_emu.py: a Baochip-1x memory map model on unicorn.
+baochip_emu.py: a Baochip-1x memory map model on unicorn
 
 Copyright (c) 2026 Armstrong Subero
 SPDX-License-Identifier: Apache-2.0
@@ -8,43 +8,18 @@ SPDX-License-Identifier: Apache-2.0
 Usage:
   python3 baochip_emu.py <firmware.elf>
 
-The model is not the chip. It is the address map, the RRAM write rules,
-the custom VexRiscv CSRs, interrupt delivery through mtvec, and watchers
-that stop the run the moment code touches anything that can brick a real
-board. It exists to run SDK code under those watchers before the code is
-ever flashed.
+Runs SDK code and stops the moment it touches something that can brick a
+board.
 
-Watched, fatal on any touch:
-  0x40000000 to 0x4000FFFF   RRC (RRAM controller)
-                             except a 32 bit write of 0xFC00 or 0xFC02 to RRC_CR
-                             (security mode bits set, as Xous writes them)
-  0x40040000 to 0x4007FFFF   CGU, sysctrl, EVC, WDT, ATIMER, AON, RTC
-                             except the reviewed driver accesses listed in
-                             BaochipRig, which are reported as warnings
-  0x60000000 to 0x6005FFFF   boot0 and boot1 (any store)
+Fatal on any touch
+  0x40000000 to 0x4000FFFF   RRC, except the writes rram.c makes
+  0x40040000 to 0x4007FFFF   CGU, sysctrl, EVC, WDT, ATIMER, AON, RTC,
+                             except the driver accesses in BaochipRig
+  0x60000000 to 0x6005FFFF   boot0 and boot1, stores
   0x603DA000 to 0x603FFFFF   one way counters, access control, key slots
-                             (any access)
 
-RRAM model:
-  Mapped read and execute only. Stores are caught by the write protect
-  hook and applied by hand. In RRC normal mode a store is a staging store
-  and lands in memory. In RRC write command mode a store is a command word
-  (0x5200 load buffer, 0x9528 write buffer) and must be inside the page
-  that was staged; anything else is fatal, because on the real part the
-  commit goes to the last address touched.
-
-Custom CSRs:
-  0xBC0 MIM and 0xFC0 MIP are VexRiscv specific. unicorn raises an illegal
-  instruction for them; the hook emulates the access. The .word 0x500F
-  cache flush is accepted as a no op.
-
-Interrupts:
-  A store to 0xE00FF000 asks the rig to deliver a machine external
-  interrupt (mcause 0x8000000B) a few instructions later, with the written
-  value showing in MIP. Delivery runs the firmware's own _trap_entry.
-
-The rig also models the UDMA UART TX path as instant completion and
-collects the bytes, so mini_printf output is readable in the log.
+A store to 0xE00FF000 raises an interrupt a few instructions later.
+UART TX finishes at once and is kept in the log.
 """
 
 import struct

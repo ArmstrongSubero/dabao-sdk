@@ -2,16 +2,8 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * I2C master API for the Baochip-1x UDMA I2C.
- *
- * The chip has 4 I2C instances (0-3).
- * On the Dabao board, I2C0 is broken out:
- *   PB11 = I2C0_SCL (AF1)
- *   PB12 = I2C0_SDA (AF1)
- *
- * The UDMA I2C uses a command-based protocol similar to SPI:
- * a command buffer with START, WRITE, READ, STOP sequences
- * is fed through DMA.
+ * I2C master driver for the Baochip-1x
+ * I2C0 is on the Dabao header, SCL on PB11 and SDA on PB12.
  */
 
 #ifndef _HARDWARE_I2C_H
@@ -23,39 +15,25 @@
 extern "C" {
 #endif
 
-/*
- * Initialize an I2C instance at the specified clock speed.
- * For instance 0 (Dabao default), configures PB11/PB12 as AF1.
- */
+/* Set up an instance, I2C0 uses PB11 and PB12 */
 void i2c_init(uint instance, uint32_t speed_hz);
 
-/*
- * Write len bytes to a device.
- * Returns 0 on success.
- */
+/* Write len bytes. Returns 0 on success. */
 int i2c_write_blocking(uint instance, uint8_t addr,
                        const uint8_t *data, uint32_t len);
 
-/*
- * Read len bytes from a device.
- * Returns 0 on success.
- */
+/* Read len bytes. Returns 0 on success. */
 int i2c_read_blocking(uint instance, uint8_t addr,
                       uint8_t *data, uint32_t len);
 
-/*
- * Write then read (common register access pattern).
- * Sends src, then reads dst without releasing the bus.
- */
+/* Write then read with a repeated start */
 int i2c_write_read_blocking(uint instance, uint8_t addr,
                             const uint8_t *src, uint32_t src_len,
                             uint8_t *dst, uint32_t dst_len);
 
 /*
- * Start an asynchronous write-then-read I2C transfer.
- * Builds the command sequence, kicks UDMA, returns immediately.
- * Use i2c_async_done() to check completion, i2c_async_read() to get data.
- * Only one async transfer per instance at a time.
+ * Start a write then read and return at once.
+ * One transfer at a time. See i2c_async_done() and i2c_async_read().
  */
 void i2c_write_read_async(uint instance, uint8_t addr,
                           const uint8_t *src, uint32_t src_len,
@@ -71,26 +49,19 @@ void i2c_async_wait(uint instance);
 void i2c_async_read(uint instance, uint8_t *dst, uint32_t len);
 
 /*
- * Result of the last async transaction. I2C_OK once it completed with an
- * acknowledge, I2C_ERR_NACK if the slave did not answer, I2C_ERR_TIMEOUT
- * while a channel is still busy. Check this before trusting
- * i2c_async_read(), since a NACK leaves the buffer holding 0xFF.
+ * I2C_OK when done, I2C_ERR_NACK if nothing answered, I2C_ERR_TIMEOUT
+ * while busy. A NACK leaves 0xFF in the buffer, so check this first.
  */
 int i2c_async_status(uint instance);
 
 /* I2C command opcodes (for building custom sequences) */
-/*
- * Maximum payload per transaction. The driver stages data through
- * fixed IFRAM buffers of this size; longer transfers must be split.
- * 4096 holds a full frame for a 128 x 128 monochrome display plus its
- * control byte.
- */
+/* Most bytes in one transfer */
 #define I2C_MAX_XFER        4096
 
 /* Return codes for the blocking transfer functions. */
 #define I2C_OK               0
 #define I2C_ERR_LEN        (-1)   /* length exceeds I2C_MAX_XFER */
-#define I2C_ERR_TIMEOUT    (-2)   /* DMA channel never went idle   */
+#define I2C_ERR_TIMEOUT    (-2)   /* never finished, bus was reset */
 #define I2C_ERR_NACK       (-3)   /* slave did not acknowledge     */
 #define I2C_ERR_INVALID    (-4)   /* instance out of range         */
 

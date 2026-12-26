@@ -2,10 +2,8 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * ADC API for the Baochip-1x.
- *
- * 10-bit ADC with internal bandgap reference (1208 mV) and
- * on-chip temperature sensor. External inputs on PC9.
+ * ADC driver for the Baochip-1x
+ * 10 bit, 1208 mV reference, temperature sensor, input on PC9
  */
 
 #ifndef _HARDWARE_ADC_H

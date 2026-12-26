@@ -1,0 +1,39 @@
+Third party code in slh_verify
+
+slhdsa (folder slhdsa)
+  Project   slhdsa-c, Post Quantum Cryptography Alliance (Linux Foundation)
+  Source    https://github.com/pq-code-package/slhdsa-c
+  Commit    4d41884ab277ad7511fdc54123744a565b79b9a1 2026-12-06
+  Licence   Apache-2.0 OR ISC OR MIT, used here under Apache-2.0.
+            Full text of all three in slhdsa/LICENSE.
+  Copyright The slhdsa-c project authors. The code was originally
+            written by Markku-Juhani O. Saarinen and donated to the project.
+
+The project ships no NOTICE file.
+
+Files taken from that commit, the SHA2 half of the library
+  LICENSE cbmc.h plat_local.h slh_sys.h sha2_api.h sha2_256.c sha2_512.c
+  slh_adrs.h slh_dsa.c slh_dsa.h slh_param.h slh_sha2.c slh_var.h
+
+Changed files, each change marked ROVARI in the file
+  slhdsa/sha2_256.c   when main.c asks for the assembly or the SCE, the
+                      portable compression is kept as the fallback under
+                      another name and sha2_256_compress picks the SCE, the
+                      assembly or portable C
+  slhdsa/slh_dsa.c    when main.c asks for SLH_PARALLEL, xmss_node and
+                      wots_pk_from_sig run the WOTS+ chains of the SHA2
+                      parameter sets with rovari_sha256/slh_wots_lanes.h
+                      instead of their own loops
+
+Every other file in slhdsa is as it came from the commit above.
+
+NIST ACVP test vectors (slh_vectors.h)
+  Project   ACVP-Server, National Institute of Standards and Technology
+  Source    https://github.com/usnistgov/ACVP-Server, release v1.1.0.40,
+            gen-val/json-files/SLH-DSA-sigVer-FIPS205
+  Licence   Work of the United States government, not subject to copyright
+            in the United States. slh_vectors.h is made from these files by
+            host/gen_vectors.py.
+
+The SHA-256 constants in rovari_sha256 and rovari_bio are the ones in
+FIPS 180-4.

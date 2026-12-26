@@ -1,10 +1,8 @@
 /*
- * pke_clock.c: show the PKE clock and check it at two speeds
+ * pke_clock.c
+ * Print the PLL and frequency sensors, then test the PKE at two speeds
  *
- * Prints the PLL settings and frequency sensors, runs pke_clock_init, then
- * runs modular multiply and exponent tests at PKE dividers 0xFF and 0x7F.
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB serial RX
  */
 

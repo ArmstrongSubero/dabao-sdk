@@ -1,12 +1,9 @@
 /*
- * hello_uart.c - Serial output on UART2
+ * hello_uart.c
+ * Print over UART2 at 115200 baud and blink the LED
  *
- * Prints a message over UART2 (PB14=TX, PB13=RX) and blinks the LED.
- * Connect a USB-serial adapter to see the output at 115200 baud, 8N1.
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB-serial RX
- *   PB13 --> USB-serial TX (for future receive, not used here)
  *   GND  --> USB-serial GND
  *   PB1  --> LED --> 330R --> GND
  */

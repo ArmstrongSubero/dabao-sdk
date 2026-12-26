@@ -2,22 +2,13 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Interrupt dispatch system for the Baochip-1x.
+ * Interrupt dispatch for the Baochip-1x
+ * 20 IRQ arrays of up to 16 events, plus Timer0.
+ * The handler gets EV_PENDING and clears the bits it used.
  *
- * The VexRiscv has 20 IRQ arrays (irqarray0-19) plus Timer0 at
- * MIM/MIP bit 30. All sources arrive as mcause 0x8000000B (machine
- * external interrupt). This driver provides a per-array callback
- * table so users can register handlers without editing trap_dispatch.
- *
- * Each IRQ array aggregates up to 16 event sources. The handler
- * receives the EV_PENDING word and is responsible for clearing
- * the bits it services.
- *
- * Usage:
  *   irq_init();
  *   irq_set_handler(IRQ_TIMER0, my_timer_handler);
  *   irq_enable(IRQ_TIMER0);
- *   // ... handler gets called on interrupt
  */
 
 #ifndef _HARDWARE_IRQ_H
@@ -29,11 +20,7 @@
 extern "C" {
 #endif
 
-/*
- * IRQ source numbers.
- * 0-19 correspond to irqarray0-19 (MIM/MIP bits 0-19).
- * 30 is Timer0.
- */
+/* IRQ sources, 0 to 19 are the arrays and 30 is Timer0 */
 #define IRQ_ARRAY0      0   /* MDMA, BIO */
 #define IRQ_ARRAY1      1   /* USB */
 #define IRQ_ARRAY2      2   /* QFC, MDMA, Mailbox, AO wakeup */
@@ -57,10 +44,7 @@ extern "C" {
 #define IRQ_TICKTIMER  20
 #define IRQ_TIMER0     30
 
-/*
- * UART event bits within IRQ_UART (IRQARRAY5).
- * 4 events per UART: rx_done, tx_done, rx_char, error.
- */
+/* UART events in IRQ_UART, four per UART */
 #define UART0_EVT_RX        (1 << 0)
 #define UART0_EVT_TX        (1 << 1)
 #define UART0_EVT_RX_CHAR   (1 << 2)
@@ -74,10 +58,7 @@ extern "C" {
 #define UART3_EVT_RX        (1 << 12)
 #define UART3_EVT_TX        (1 << 13)
 
-/*
- * SPI event bits within IRQ_SPI (IRQARRAY6).
- * 4 events per SPI: rx_done, tx_done, cmd_done, eot.
- */
+/* SPI events in IRQ_SPI, four per SPI */
 #define SPIM0_EVT_RX        (1 << 0)
 #define SPIM0_EVT_TX        (1 << 1)
 #define SPIM0_EVT_CMD       (1 << 2)
@@ -87,53 +68,28 @@ extern "C" {
 #define SPIM2_EVT_CMD       (1 << 10)
 #define SPIM2_EVT_EOT       (1 << 11)
 
-/*
- * I2C event bits within IRQ_I2C (IRQARRAY7).
- * 4 events per I2C: rx_done, tx_done, cmd_done, eot.
- */
+/* I2C events in IRQ_I2C, four per I2C */
 #define I2C0_EVT_RX         (1 << 0)
 #define I2C0_EVT_TX         (1 << 1)
 #define I2C0_EVT_CMD        (1 << 2)
 #define I2C0_EVT_EOT        (1 << 3)
 
-/*
- * Handler function type.
- * For IRQ arrays 0-19: pending = the EV_PENDING value.
- * For Timer0: pending = 1.
- */
+/* pending is EV_PENDING for an array and 1 for Timer0 */
 typedef void (*irq_handler_t)(uint32_t pending);
 
-/*
- * Initialize the interrupt dispatch system.
- * Sets up mtvec, enables mstatus.MIE and mie.MEIE.
- * Call once at startup.
- */
+/* Set up mtvec and turn interrupts on, call it once */
 void irq_init(void);
 
-/*
- * Register a handler for an IRQ source.
- * irq_no: IRQ_ARRAY0..IRQ_ARRAY19, or IRQ_TIMER0.
- * handler: function to call, or NULL to unregister.
- */
+/* Set the handler for a source, or NULL to remove it */
 void irq_set_handler(uint32_t irq_no, irq_handler_t handler);
 
-/*
- * Enable an IRQ source in its array and in the VexRiscv MIM register.
- * For IRQ arrays: also enables all 16 event bits in EV_ENABLE.
- * For Timer0: enables Timer0 event generation.
- */
+/* Enable a source and all of its events */
 void irq_enable(uint32_t irq_no);
 
-/*
- * Enable specific event bits within an IRQ array.
- * irq_no: IRQ_ARRAY0..IRQ_ARRAY19.
- * event_mask: which bits to enable in EV_ENABLE.
- */
+/* Enable some events of an array */
 void irq_enable_events(uint32_t irq_no, uint32_t event_mask);
 
-/*
- * Disable an IRQ source in the VexRiscv MIM register.
- */
+/* Disable a source */
 void irq_disable(uint32_t irq_no);
 
 #ifdef __cplusplus

@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """
-sign_image.py: make the signed images used by the signed_update example
+sign_image.py: write images.h, the signed images for the signed_update example
 
 Copyright (c) 2026 Armstrong Subero
 SPDX-License-Identifier: Apache-2.0
 
 Usage:
+  pip install cryptography
   python sign_image.py
 
-Writes images.h beside this script. Needs: pip install cryptography
-
-The two seeds below are demo keys. A real product keeps its signing key off
-the device and out of the source tree, and only the public key goes into
-the firmware.
+The seeds below are demo keys. Keep a product's signing key off the device
+and out of the source.
 """
 
 import os

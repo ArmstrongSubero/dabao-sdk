@@ -1,10 +1,8 @@
 /*
- * aes.c - AES-128 hardware encryption using the AES driver
+ * aes.c
+ * Encrypt and decrypt a NIST test vector
  *
- * Encrypts and decrypts a NIST test vector using the hardware AES engine.
- * Verifies the result matches the known ciphertext.
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB-serial RX
  */
 

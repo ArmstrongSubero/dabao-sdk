@@ -1,31 +1,15 @@
 /*
- * bao_mmu_services.h: the machine mode services of the BAO_MMU sandbox
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * One line per SDK function that has to reach a register block supervisor
- * code has no mapping for. Each line is
- *
+ * Service list for the MMU sandbox
  *     X(name, group, read pointers, written pointers, byte lengths, word counts)
  *
- * name     the SDK function. Supervisor code links against a three
- *          instruction stub of that name (bao_mmu_stubs.S) that puts the
- *          line's index in t0 and executes ecall. The driver itself is
- *          compiled with bao_mmu_mside.h, which renames it bao_m_<name>,
- *          and the machine mode dispatcher (bao_mmu.c) calls that.
- * group    the page table the call runs under (BAO_MMU_G_*, bao_mmu.c):
- *          supervisor mappings plus only the register pages that driver
- *          uses.
- * pointers bit n set when argument n (a0 is 0) is a pointer the driver
- *          reads or writes. The dispatcher refuses a call whose pointer
- *          is not NULL and starts on a page supervisor code could not read
- *          (or write) itself.
- * lengths  bit n set when argument n is a length in bytes, or a count of
- *          32 bit words; the dispatcher refuses more than 2 MB.
- *
- * The order is the service number. This file holds only macros so the
- * assembler can include it.
+ * name      SDK function, called through a stub in bao_mmu_stubs.S
+ * group     page table it runs with (BAO_MMU_G_*)
+ * pointers  bit n set when argument n is a pointer
+ * lengths   bit n set when argument n is a length, 2 MB at most
+ * The order is the service number. Macros only, the assembler includes it.
  */
 
 #ifndef BAO_MMU_SERVICES_H
@@ -122,6 +106,11 @@
     X(rtc_alarm_fired,           RTC,  0x00, 0x00, 0x00, 0x00)                  \
     X(rtc_clear_alarm,           RTC,  0x00, 0x00, 0x00, 0x00)                  \
     X(rtc_alarm_wake,            RTC,  0x00, 0x00, 0x00, 0x00)                  \
-    X(power_down,                RTC,  0x00, 0x00, 0x00, 0x00)
+    X(power_down,                RTC,  0x00, 0x00, 0x00, 0x00)                  \
+    X(keyvault_status,           KEYVAULT, 0x00, 0x00, 0x00, 0x00)              \
+    X(keyvault_generate,         KEYVAULT, 0x00, 0x00, 0x00, 0x00)              \
+    X(keyvault_public_key,       KEYVAULT, 0x00, 0x01, 0x00, 0x00)              \
+    X(keyvault_sign_hash,        KEYVAULT, 0x01, 0x02, 0x00, 0x00)              \
+    X(keyvault_destroy,          KEYVAULT, 0x00, 0x00, 0x00, 0x00)
 
 #endif

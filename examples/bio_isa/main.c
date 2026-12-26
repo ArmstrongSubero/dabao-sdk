@@ -1,21 +1,9 @@
 /*
- * main.c: BIO instruction set test for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Core 0 runs a mix of 32 bit and compressed instructions on two numbers
- * from FIFO0 (pushed after the start, since restarting core 0 clears
- * FIFO0) and pushes 28 results to FIFO1; the host checks them against
- * its own arithmetic. Several 32 bit instructions start on a half word, so
- * the prefetch buffer and the second word fetch are exercised. PicoRV32 is
- * built with CATCH_MISALIGN off: a misaligned load or store uses the
- * aligned word, and a half word picks its half from address bit 1, so lh
- * from 0x203 returns bytes 2 and 3 and sh to 0x201 writes bytes 0 and 1.
- * Core 1 then shows three read side effects of the BIO registers: mul
- * stays in ld_rs1 for four cycles while the multiplier works and reads
- * x16 on each, lui reads the register named by its bits 19:15, fence reads
- * both of its fields, and an all zero half word is illegal and traps.
+ * BIO instruction set test
+ * Results from core 0 are checked against the CPU
  */
 
 #include "bao.h"

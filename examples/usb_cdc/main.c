@@ -1,21 +1,11 @@
 /*
- * main.c - USB serial port (CDC) demo
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * The Dabao's USB port becomes a serial port on the PC. Whatever is typed
- * into it is sent back, and the UART console reports what the USB side is
- * doing.
+ * USB serial port, echoes what is typed
+ * RESET brings the boot1 port back for flashing.
  *
- * USB runs on TinyUSB with the Corigine UDC driver written by the
- * MicroPython contributors (third_party/tinyusb). The controller is
- * polled from the main loop, so no interrupt is used.
- *
- * While this program runs the USB port is no longer boot1's. Press RESET
- * to get the boot1 port back for flashing.
- *
- * Wiring:
+ * Wiring
  *   USB    --> PC
  *   PB14   --> USB-serial RX (console)
  */
@@ -24,8 +14,7 @@
 #include "tusb.h"
 #include "dcd_corigine_udc.h"
 
-/* pid.codes test pair, for bench testing only. It is not unique and must
- * not ship in a product. Use your own VID and PID there. */
+/* pid.codes test pair, for the bench only. Use your own in a product. */
 #define USB_VID   0x1209
 #define USB_PID   0x0001
 #define USB_BCD   0x0200

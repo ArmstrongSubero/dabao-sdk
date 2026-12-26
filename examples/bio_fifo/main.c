@@ -1,17 +1,9 @@
 /*
- * main.c: BIO FIFO and event test for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Covers what bio_blink and bio_dma leave alone: the FIFOs hold nine words
- * (eight storage words and the output register in regfifo.v), a host read
- * of an empty FIFO returns the last word that left it, host writes to a
- * full FIFO are dropped, the FIFO level events in EVENT_STATUS, one
- * instruction reading the same FIFO on both ports pops it once, restarting
- * a core clears the FIFO with its number, x26 starts at all ones, x27 reads
- * back the event mask, x30 only waits when the mask is not zero, and a core
- * waiting on x30 wakes on a FIFO level event.
+ * BIO FIFO and event test
+ * Depth, empty and full behaviour, level events and x30 waits
  */
 
 #include "bao.h"

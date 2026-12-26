@@ -1,13 +1,11 @@
 /*
+ * pke.c
+ * PKE setup and modular arithmetic for the Baochip-1x
+ *
  * Copyright (c) 2026 Armstrong Subero
+ * Ported from the CrossBar Daric SDK and changed for the Baochip
+ * Copyright (c) 2024 to 2026 CrossBar, Inc.
  * SPDX-License-Identifier: Apache-2.0
- *
- * PKE driver for the Baochip-1x: SCE preparation, shared helpers and
- * modular arithmetic on an arbitrary modulus.
- *
- * Ported from the CrossBar Daric SDK drivers/Src/sce/pke_rsa.c and the
- * sequencing in middleware/crossbar/crypto/ll_api.c (Copyright 2024 to 2026
- * CrossBar, Inc., Apache 2.0).
  */
 
 #include "bao/platform.h"
@@ -15,17 +13,21 @@
 #include "hardware/regs/addressmap.h"
 #include "hardware/regs/sce.h"
 #include "hardware/pke.h"
+#define BAO_DRIVER
+#include "bao/bao_forbidden.h"
 #include "sevs_runtime.h"
 
+// Timeouts in ms
 #define PKE_MS_OP        2000u
 #define PKE_MS_EXP      30000u
 #define PKE_MS_RAMCLR     100u
 #define PKE_MS_INV        200u
 
+// Length limits in words
 #define PKE_MAX_WORDS     256u
 #define PKE_INV_MAX_WORDS 128u
 
-/* Shared helpers */
+// Shared helpers
 
 void pke_seg_write(volatile uint32_t *seg, const uint32_t *src, uint32_t words)
 {
@@ -75,28 +77,19 @@ static int wait_ramclr(void)
     return PKE_OK;
 }
 
-/*
- * The vendor library runs this before every PKE operation: reset the SCE
- * control state, put the clocks back, then zero the SCE RAM. The clocks
- * and FIFO enables the AES, HASH and TRNG drivers set are restored too, so
- * those drivers keep working; only the contents of SCE RAM (the AES key
- * among them) are lost. SCEMODE goes back to normal, which is what the
- * AES and SHA drivers already write.
- */
-/* PKE clock: PLL1 to VCO / 12 (about 174 MHz), PLL0 unchanged, PKE divider
- * 0xFF. boot1 leaves PLL1 at the raw VCO, where the PKE fails. */
-#define CGU_SEC      (*(volatile uint32_t *)(0x40040000u + 0x00u))
-#define CGU_SEL0     (*(volatile uint32_t *)(0x40040000u + 0x10u))
-#define CGU_SET      (*(volatile uint32_t *)(0x40040000u + 0x2Cu))
-#define CGU_FDPKE    (*(volatile uint32_t *)(0x40040000u + 0x34u))
-#define CGU_FSFREQ0  (*(volatile uint32_t *)(0x40040000u + 0x40u))
-#define CGU_FSFREQ3  (*(volatile uint32_t *)(0x40040000u + 0x4Cu))
-#define CGU_FSVLD    (*(volatile uint32_t *)(0x40040000u + 0x50u))
-#define CGU_ARIPFLOW (*(volatile uint32_t *)(0x40040000u + 0x90u))
-#define CGU_LPEN     (*(volatile uint32_t *)(0x40040000u + 0x98u))
-#define CGU_PLLMN    (*(volatile uint32_t *)(0x40040000u + 0xA0u))
-#define CGU_PLLQ     (*(volatile uint32_t *)(0x40040000u + 0xA8u))
-#define PLL1_Q       0x2300u     /* PLL1 q0 = 4, q1 = 3 */
+// PKE clock registers
+#define CGU_SEC      (0x40040000u + 0x00u)
+#define CGU_SEL0     (0x40040000u + 0x10u)
+#define CGU_SET      (0x40040000u + 0x2Cu)
+#define CGU_FDPKE    (0x40040000u + 0x34u)
+#define CGU_FSFREQ0  (0x40040000u + 0x40u)
+#define CGU_FSFREQ3  (0x40040000u + 0x4Cu)
+#define CGU_FSVLD    (0x40040000u + 0x50u)
+#define CGU_ARIPFLOW (0x40040000u + 0x90u)
+#define CGU_LPEN     (0x40040000u + 0x98u)
+#define CGU_PLLMN    (0x40040000u + 0xA0u)
+#define CGU_PLLQ     (0x40040000u + 0xA8u)
+#define PLL1_Q       0x2300u     // Divide the VCO by 12
 #define PKE_FD       0xFFu
 
 static bool s_pke_clock_set;
@@ -107,38 +100,46 @@ static void spin(uint32_t n)
     }
 }
 
+// Set PLL1, the PKE fails at the boot1 setting
 static void pll1_setup(void)
 {
-    uint32_t q = CGU_PLLQ;
+    uint32_t q = BAO_DRIVER_READ32(CGU_PLLQ);
     uint32_t nq = (q & 0xFFu) | PLL1_Q;
     if (q == nq)
         return;
 
     delay_ms(5);
+
+    // Interrupts off while the clock changes
     uint32_t mstatus;
     __asm__ volatile ("csrrci %0, mstatus, 8" : "=r"(mstatus));
 
-    CGU_SEL0 = 0;
-    CGU_SET  = 0x32u;
+    // Take the CPU off the PLL
+    BAO_DRIVER_WRITE32(CGU_SEL0, 0);
+    BAO_DRIVER_WRITE32(CGU_SET, 0x32u);
     memory_fence();
     spin(1000);
 
-    CGU_LPEN |= 0x2u;
-    CGU_ARIPFLOW = 0x32u;
+    // Power the PLL down
+    BAO_DRIVER_WRITE32(CGU_LPEN, BAO_DRIVER_READ32(CGU_LPEN) | 0x2u);
+    BAO_DRIVER_WRITE32(CGU_ARIPFLOW, 0x32u);
     memory_fence();
     spin(4096);
 
-    CGU_PLLQ = nq;
-    CGU_ARIPFLOW = 0x32u;
+    // Load the new divider
+    BAO_DRIVER_WRITE32(CGU_PLLQ, nq);
+    BAO_DRIVER_WRITE32(CGU_ARIPFLOW, 0x32u);
     memory_fence();
 
-    CGU_LPEN &= ~0x2u;
-    CGU_ARIPFLOW = 0x32u;
+    // Power the PLL up and let it settle
+    BAO_DRIVER_WRITE32(CGU_LPEN, BAO_DRIVER_READ32(CGU_LPEN) & ~0x2u);
+    BAO_DRIVER_WRITE32(CGU_ARIPFLOW, 0x32u);
     memory_fence();
     spin(200000);
 
-    CGU_SEL0 = 1;
-    CGU_SET  = 0x32u;
+    // Put the CPU back on the PLL
+    BAO_DRIVER_WRITE32(CGU_SEL0, 1);
+    BAO_DRIVER_WRITE32(CGU_SET, 0x32u);
     memory_fence();
     spin(1000);
 
@@ -147,11 +148,11 @@ static void pll1_setup(void)
 
 void pke_set_clock_divider(uint32_t fd)
 {
-    CGU_SEC = CGU_SEC & ~(1u << 12);
+    BAO_DRIVER_WRITE32(CGU_SEC, BAO_DRIVER_READ32(CGU_SEC) & ~(1u << 12));
     memory_fence();
-    CGU_FDPKE = fd & 0xFFu;
+    BAO_DRIVER_WRITE32(CGU_FDPKE, fd & 0xFFu);
     memory_fence();
-    CGU_SET = 0x32u;
+    BAO_DRIVER_WRITE32(CGU_SET, 0x32u);
     memory_fence();
     s_pke_clock_set = true;
 }
@@ -166,14 +167,14 @@ void pke_clock_status(pke_clock_status_t *s)
 {
     if (s == NULL)
         return;
-    s->pllmn    = CGU_PLLMN;
-    s->pllq     = CGU_PLLQ;
-    s->cgusec   = CGU_SEC;
-    s->cgusel0  = CGU_SEL0;
-    s->fdpke    = CGU_FDPKE;
-    s->fsvld    = CGU_FSVLD;
-    uint32_t f0 = CGU_FSFREQ0;
-    uint32_t f3 = CGU_FSFREQ3;
+    s->pllmn    = BAO_DRIVER_READ32(CGU_PLLMN);
+    s->pllq     = BAO_DRIVER_READ32(CGU_PLLQ);
+    s->cgusec   = BAO_DRIVER_READ32(CGU_SEC);
+    s->cgusel0  = BAO_DRIVER_READ32(CGU_SEL0);
+    s->fdpke    = BAO_DRIVER_READ32(CGU_FDPKE);
+    s->fsvld    = BAO_DRIVER_READ32(CGU_FSVLD);
+    uint32_t f0 = BAO_DRIVER_READ32(CGU_FSFREQ0);
+    uint32_t f3 = BAO_DRIVER_READ32(CGU_FSFREQ3);
     s->fclk_mhz = f0 >> 16;
     s->pke_mhz  = f0 & 0xFFFFu;
     s->pll0_mhz = f3 >> 16;
@@ -186,11 +187,12 @@ static void pke_clock_setup(void)
         pke_clock_init();
 }
 
+// Reset the SCE and clear its RAM, the AES key is lost
 int pke_sce_prepare(uint32_t extra_clocks)
 {
     (void)extra_clocks;
-    /* The Daric SDK's SUBEN bit order does not match the RTL, so turn every
-     * SCE block clock on. */
+
+    // Turn on all the SCE clocks, the Daric bit order does not match the RTL
     uint32_t clk  = 0x1Fu;
     uint32_t fifo = SCE_FIFOEN;
 
@@ -227,6 +229,12 @@ int pke_wait_fr(volatile uint32_t *fr, uint32_t ms)
     return PKE_OK;
 }
 
+// Empty hook, a program can replace it
+__attribute__((weak)) void pke_busy_hook(uint32_t fn)
+{
+    (void)fn;
+}
+
 int pke_run(uint32_t fn, uint32_t ms)
 {
     PKE_CRFUNC = fn & 0xFFu;
@@ -234,10 +242,11 @@ int pke_run(uint32_t fn, uint32_t ms)
     memory_fence();
     PKE_AR = 0x5A;
     memory_fence();
+    pke_busy_hook(fn & 0xFFu);
     return pke_wait_fr(&PKE_FR, ms);
 }
 
-/* Arbitrary modulus (the vendor's "RSA" path) */
+// Modular arithmetic
 
 typedef struct {
     uint32_t n_words;
@@ -249,8 +258,7 @@ static uint32_t even_words(uint32_t w)
     return (w + 1u) & ~1u;
 }
 
-/* Workaround the vendor runs for an accelerator bug: one dummy multiply
- * at 6144 bits with a single multiplier, which clears its cache. */
+// Dummy multiply that clears the multiplier cache, works around a chip bug
 static int mult_mod_ex(void)
 {
     PKE_OPTNW = 6144u & 0x3FFFu;
@@ -315,7 +323,7 @@ static int mod_setup(mod_ctx_t *ctx, const uint32_t *n, uint32_t n_words,
     PKE_PCON  = 0;
     pke_seg_write(PKE_SEG_PCON, n, n_words);
 
-    /* H = 2^bits, placed after n on a 64 bit boundary */
+    // Put 2^bits after n on a 64 bit boundary
     volatile uint32_t *h = PKE_SEG_PCON + even_words(pke_bn_words(n, n_words));
     uint32_t i;
     for (i = 0; i < bits / 32u; i++)
@@ -443,7 +451,7 @@ int pke_mod_exp(const uint32_t *x, uint32_t x_words,
     if (ebits > 8192)
         return PKE_ERR_ARG;
     if (ebits == 0) {
-        /* x^0 = 1, as the vendor wrapper does without touching hardware */
+        // x^0 is 1
         for (uint32_t i = 0; i < n_words; i++)
             out[i] = 0;
         out[0] = 1;
@@ -507,8 +515,7 @@ int pke_mod_inv(const uint32_t *x, uint32_t x_words,
     if ((rc = pke_run(PKE_FN_MODINV, PKE_MS_OP)) != PKE_OK)
         return rc;
 
-    /* The inverse is ready when SRMFSM bit 8 sets. When x and n share a
-     * factor it never sets, which is how the vendor detects that case. */
+    // Bit 8 stays clear when x and n share a factor
     uint64_t start = millis();
     while (!(PKE_SRMFSM & 0x100u)) {
         if (millis() - start > PKE_MS_INV)

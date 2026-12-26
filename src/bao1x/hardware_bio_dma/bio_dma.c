@@ -2,13 +2,8 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * BIO DMA driver for the Baochip-1x.
- *
- * Uses BIO Core 3 as a memory-to-memory DMA engine. The program
- * running on Core 3 reads transfer parameters from FIFOs and
- * performs word-by-word copies at 700 MHz via the AHB bus.
- *
- * Based on the Xous xous-bio-bdma DMA implementation.
+ * BIO DMA driver for the Baochip-1x, memory copies on BIO core 3
+ * Based on the Xous xous-bio-bdma DMA code.
  */
 
 #include "hardware/bio_dma.h"
@@ -16,25 +11,23 @@
 #include "sevs_runtime.h"
 
 /*
- * BIO DMA program for Core 3.
- * Assembled from the Xous dma_basic_code:
- *
+ * DMA program for core 3, from the Xous dma_basic_code
  *   20:
- *     mv  a3, x18         # src addr from FIFO2
- *     mv  a2, x17         # dst addr from FIFO1
+ *     mv  a3, x18         # source from FIFO2
+ *     mv  a2, x17         # destination from FIFO1
  *     li  x29, 1          # clear event bit 0
  *     mv  a1, x16         # byte count from FIFO0
  *     sw  x0, 0(a2)       # pipeline sync
- *     add a4, a1, a3      # end = src + count
+ *     add a4, a1, a3
  *   30:
- *     lw  t0, 0(a3)       # load from src
- *     sw  t0, 0(a2)       # store to dst
- *     addi a3, a3, 4      # src += 4
- *     sw  t0, 0(a2)       # store again (pipeline sync)
- *     addi a2, a2, 4      # dst += 4
- *     bne a3, a4, 30b     # loop
- *     li  x28, 1          # set event bit 0 (done)
- *     j   20b             # wait for next transfer
+ *     lw  t0, 0(a3)
+ *     sw  t0, 0(a2)
+ *     addi a3, a3, 4
+ *     sw  t0, 0(a2)       # store again, pipeline sync
+ *     addi a2, a2, 4
+ *     bne a3, a4, 30b
+ *     li  x28, 1          # set event bit 0, done
+ *     j   20b
  */
 static const uint32_t bio_dma_code[] = {
     0x00090693,  /* 0x00: mv   a3, x18       */
@@ -71,11 +64,8 @@ void bio_dma_init(void)
     memory_fence();
 
     /*
-     * Open the memory whitelist for the regions a copy may touch: SRAM,
-     * both IFRAM banks, and the program and runtime storage part of RRAM.
-     * The filters stay on, so core 3 can never reach boot0, boot1, the
-     * security region or any peripheral register, whatever addresses it
-     * is handed.
+     * Open SRAM, IFRAM and the program and storage part of RRAM.
+     * The boot chain stays closed to core 3.
      */
     bio_allow_range(0, BIO_DMA_SRAM_BASE, BIO_DMA_SRAM_SIZE);
     bio_allow_range(1, 0x50000000u, 0x40000u);
@@ -118,17 +108,13 @@ int bio_dma_start(void *dst, const void *src, uint32_t len)
     if (!s_dma_initialized) bio_dma_init();
     if (len == 0) return 0;
 
-    /* The copy loop exits only when src reaches exactly src + len, so a
-     * length that is not a multiple of 4 would never stop. */
+    /* The copy never stops on a length that is not a multiple of 4 */
     if ((len & 3u) != 0u) return -1;
     if (((uintptr_t)dst & 3u) != 0u || ((uintptr_t)src & 3u) != 0u) return -1;
     if (len > 0xFFFFFFFFu - (uint32_t)(uintptr_t)src) return -1;
     if (len > 0xFFFFFFFFu - (uint32_t)(uintptr_t)dst) return -1;
 
-    /*
-     * Flush CPU data cache before DMA so the BIO core reads
-     * actual source data from memory.
-     */
+    /* Flush the data cache so the BIO reads current data */
     __asm__ volatile (
         "fence\n"
         ".word 0x500F\n"
@@ -139,11 +125,7 @@ int bio_dma_start(void *dst, const void *src, uint32_t len)
         ::: "memory"
     );
 
-    /*
-     * Write transfer parameters to FIFOs.
-     * Order matters: the BIO program reads TXF2 first (src),
-     * then TXF1 (dst), then TXF0 (byte count, triggers the copy).
-     */
+    /* Byte count goes last, it starts the copy */
     BIO_SFR_TXF2 = (uint32_t)(uintptr_t)src;
     BIO_SFR_TXF1 = (uint32_t)(uintptr_t)dst;
     BIO_SFR_TXF0 = len;

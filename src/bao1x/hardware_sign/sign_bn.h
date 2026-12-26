@@ -2,10 +2,7 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Small helpers shared by ecdsa.c and ed25519.c: word array compare and
- * subtract on the CPU, byte order conversion and wiping. Big numbers are
- * arrays of 32 bit words, least significant word first, as the PKE and
- * ALU drivers take them. Internal to hardware_sign.
+ * Word array helpers for ecdsa.c and ed25519.c, internal
  */
 
 #ifndef _HARDWARE_SIGN_BN_H
@@ -16,8 +13,7 @@
 #include "hardware/pke.h"
 #include "hardware/sign.h"
 
-/* Largest number of words any value here needs: a P-384 coordinate or
- * scalar is 12, a SHA-512 digest read as a number 16. */
+/* Largest number here, a SHA-512 digest */
 #define SIGN_MAX_WORDS 16u
 
 /* Zero a buffer in a way the compiler cannot drop as a dead store. */
@@ -58,10 +54,7 @@ static inline uint32_t sign_sub(uint32_t *r, const uint32_t *a, const uint32_t *
     return borrow;
 }
 
-/* Bring a below m by subtracting m while it is not. Every caller passes a
- * value below 2m, or a modular result that should already be reduced, so
- * the loop runs at most once in practice; the bound only guards against
- * an engine that returned garbage. */
+/* Bring a below m, one subtract is normally enough */
 static inline void sign_fix(uint32_t *a, const uint32_t *m, uint32_t w)
 {
     for (uint32_t i = 0; i < 4u && sign_cmp(a, m, w) >= 0; i++)
@@ -120,12 +113,8 @@ static inline bool sign_same(const uint8_t *a, const uint8_t *b, uint32_t n)
 }
 
 /*
- * Wipe the stack below the caller's frame, where the frames of the driver
- * calls just made (HMAC contexts, SHA blocks, words read back from the
- * SCE) were left. bytes must stay below the stack still free; the callers
- * pass SIGN_SCRUB_BYTES, which covers the deepest call chain here (see
- * CHANGES.md for the measured depths) and fits the 8 KB main stack and
- * the 16 KB machine mode stack of the BAO_MMU build.
+ * Wipe the stack below this frame, secrets were left there.
+ * Must fit in the 8 KB main stack.
  */
 #define SIGN_SCRUB_BYTES 2048u
 
@@ -139,9 +128,7 @@ static void __attribute__((noinline, unused)) sign_scrub_stack(void)
     __asm__ volatile ("" : : "r"(buf) : "memory");
 }
 
-/* Modular arithmetic on the PKE. Every operand is already below m. The
- * result is brought below m on the CPU as well, in case the engine leaves
- * it in [m, 2m). */
+/* Modular math on the PKE, operands below m */
 
 static inline int m_mul(uint32_t *out, const uint32_t *x, const uint32_t *y,
                  const uint32_t *m, uint32_t w)
@@ -178,8 +165,7 @@ static inline int m_inv(uint32_t *out, const uint32_t *x, const uint32_t *m, uin
     return SIGN_OK;
 }
 
-/* Clear the SCE RAM (the PKE driver's reset and RAM clear) and the stack
- * the driver calls used. Called by everything that handled a secret. */
+/* Clear the SCE RAM and the used stack after handling a secret */
 static inline int wipe_engine(int rc)
 {
     if (pke_sce_prepare(0) != PKE_OK && rc == SIGN_OK)

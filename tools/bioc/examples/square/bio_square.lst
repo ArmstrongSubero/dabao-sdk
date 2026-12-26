@@ -1,0 +1,14 @@
+bio_square: 12 words, 48 of 4096 bytes
+
+000  00001137  lui x2,0x1
+004  008000EF  jal x1,c
+008  0000006F  jal x0,8
+00C  00080793  addi x15,x16,0
+010  00078D13  addi x26,x15,0
+014  00078C13  addi x24,x15,0
+018  FFF7C713  xori x14,x15,-1
+01C  00078B13  addi x22,x15,0
+020  00000A13  addi x20,x0,0
+024  00070B93  addi x23,x14,0
+028  00000A13  addi x20,x0,0
+02C  FF1FF06F  jal x0,1c

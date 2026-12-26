@@ -1,0 +1,270 @@
+bio_traps: 229 words, 916 of 4096 bytes
+
+000  00001137  lui x2,0x1
+004  250000EF  jal x1,254
+008  00000013  addi x0,x0,0
+00C  00000013  addi x0,x0,0
+010  00000013  addi x0,x0,0
+014  0000006F  jal x0,14
+018  01350513  addi x10,x10,19
+01C  00150513  addi x10,x10,1
+020  03300213  addi x4,x0,51
+024  00120213  addi x4,x4,1
+028  00454733  xor x14,x10,x4
+02C  00C55793  srli x15,x10,0xc
+030  01371713  slli x14,x14,0x13
+034  00171713  slli x14,x14,0x1
+038  00E787B3  add x15,x15,x14
+03C  FAB7F793  andi x15,x15,-85
+040  00000713  addi x14,x0,0
+044  00871713  slli x14,x14,0x8
+048  00870713  addi x14,x14,8
+04C  00871713  slli x14,x14,0x8
+050  00871713  slli x14,x14,0x8
+054  00E787B3  add x15,x15,x14
+058  00000713  addi x14,x0,0
+05C  00871713  slli x14,x14,0x8
+060  00A70713  addi x14,x14,10
+064  00871713  slli x14,x14,0x8
+068  00871713  slli x14,x14,0x8
+06C  00E7C7B3  xor x15,x15,x14
+070  00100713  addi x14,x0,1
+074  00871713  slli x14,x14,0x8
+078  04070713  addi x14,x14,64
+07C  00871713  slli x14,x14,0x8
+080  00871713  slli x14,x14,0x8
+084  00E787B3  add x15,x15,x14
+088  00000713  addi x14,x0,0
+08C  00871713  slli x14,x14,0x8
+090  00F70713  addi x14,x14,15
+094  00871713  slli x14,x14,0x8
+098  00871713  slli x14,x14,0x8
+09C  00E7C7B3  xor x15,x15,x14
+0A0  01300713  addi x14,x0,19
+0A4  00170713  addi x14,x14,1
+0A8  02E787B3  mul x15,x15,x14
+0AC  00000713  addi x14,x0,0
+0B0  00871713  slli x14,x14,0x8
+0B4  06970713  addi x14,x14,105
+0B8  00871713  slli x14,x14,0x8
+0BC  04070713  addi x14,x14,64
+0C0  00871713  slli x14,x14,0x8
+0C4  EE870713  addi x14,x14,-280
+0C8  00E58533  add x10,x11,x14
+0CC  00A78533  add x10,x15,x10
+0D0  00008067  jalr x0,0(x1)
+0D4  FF010113  addi x2,x2,-16
+0D8  00700593  addi x11,x0,7
+0DC  00112623  sw x1,12(x2)
+0E0  00812423  sw x8,8(x2)
+0E4  00912223  sw x9,4(x2)
+0E8  00050413  addi x8,x10,0
+0EC  1A4000EF  jal x1,290
+0F0  00000013  addi x0,x0,0
+0F4  00000013  addi x0,x0,0
+0F8  008544B3  xor x9,x10,x8
+0FC  01300593  addi x11,x0,19
+100  00158593  addi x11,x11,1
+104  00048513  addi x10,x9,0
+108  1D0000EF  jal x1,2d8
+10C  00000013  addi x0,x0,0
+110  00000013  addi x0,x0,0
+114  00000013  addi x0,x0,0
+118  00A12023  sw x10,0(x2)
+11C  01300593  addi x11,x0,19
+120  00158593  addi x11,x11,1
+124  00040513  addi x10,x8,0
+128  1F0000EF  jal x1,318
+12C  00000013  addi x0,x0,0
+130  00000013  addi x0,x0,0
+134  00012783  lw x15,0(x2)
+138  00A78533  add x10,x15,x10
+13C  00A484B3  add x9,x9,x10
+140  01300793  addi x15,x0,19
+144  41345513  srai x10,x8,0x13
+148  40155513  srai x10,x10,0x1
+14C  00954533  xor x10,x10,x9
+150  0087C663  blt x15,x8,15c
+154  01350513  addi x10,x10,19
+158  00150513  addi x10,x10,1
+15C  00000793  addi x15,x0,0
+160  00879793  slli x15,x15,0x8
+164  00878793  addi x15,x15,8
+168  00879793  slli x15,x15,0x8
+16C  00879793  slli x15,x15,0x8
+170  00F57663  bgeu x10,x15,17c
+174  001407B7  lui x15,0x140
+178  00F54533  xor x10,x10,x15
+17C  00C12083  lw x1,12(x2)
+180  00812403  lw x8,8(x2)
+184  00412483  lw x9,4(x2)
+188  01010113  addi x2,x2,16
+18C  00008067  jalr x0,0(x1)
+190  FEC10113  addi x2,x2,-20
+194  01300213  addi x4,x0,19
+198  00120213  addi x4,x4,1
+19C  004546B3  xor x13,x10,x4
+1A0  03350713  addi x14,x10,51
+1A4  00170713  addi x14,x14,1
+1A8  00000793  addi x15,x0,0
+1AC  01300393  addi x7,x0,19
+1B0  00138393  addi x7,x7,1
+1B4  00500313  addi x6,x0,5
+1B8  027785B3  mul x11,x15,x7
+1BC  00279613  slli x12,x15,0x2
+1C0  00C10633  add x12,x2,x12
+1C4  00178793  addi x15,x15,1
+1C8  00A585B3  add x11,x11,x10
+1CC  00B62023  sw x11,0(x12)
+1D0  FE6794E3  bne x15,x6,1b8
+1D4  00A687B3  add x15,x13,x10
+1D8  00F74733  xor x14,x14,x15
+1DC  01012783  lw x15,16(x2)
+1E0  00012683  lw x13,0(x2)
+1E4  00D787B3  add x15,x15,x13
+1E8  00E787B3  add x15,x15,x14
+1EC  0077F693  andi x13,x15,7
+1F0  00000737  lui x14,0x0
+1F4  34C70713  addi x14,x14,844
+1F8  00C70713  addi x14,x14,12
+1FC  00C70713  addi x14,x14,12
+200  00C70713  addi x14,x14,12
+204  00269693  slli x13,x13,0x2
+208  00D706B3  add x13,x14,x13
+20C  0006A603  lw x12,0(x13)
+210  00470213  addi x4,x14,4
+214  01022683  lw x13,16(x4)
+218  00F60633  add x12,x12,x15
+21C  01368793  addi x15,x13,19
+220  00178793  addi x15,x15,1
+224  00F72A23  sw x15,20(x14)
+228  00000737  lui x14,0x0
+22C  39072783  lw x15,912(x14)
+230  00C6C6B3  xor x13,x13,x12
+234  01378793  addi x15,x15,19
+238  00178793  addi x15,x15,1
+23C  38F72823  sw x15,912(x14)
+240  00A78533  add x10,x15,x10
+244  00A68533  add x10,x13,x10
+248  01310113  addi x2,x2,19
+24C  00110113  addi x2,x2,1
+250  00008067  jalr x0,0(x1)
+254  FF810113  addi x2,x2,-8
+258  00112223  sw x1,4(x2)
+25C  00080513  addi x10,x16,0
+260  00000593  addi x11,x0,0
+264  00B12023  sw x11,0(x2)
+268  DB1FF0EF  jal x1,18
+26C  E69FF0EF  jal x1,d4
+270  F21FF0EF  jal x1,190
+274  00012583  lw x11,0(x2)
+278  01300793  addi x15,x0,19
+27C  00178793  addi x15,x15,1
+280  00158593  addi x11,x11,1
+284  FEF590E3  bne x11,x15,264
+288  00050893  addi x17,x10,0
+28C  FD1FF06F  jal x0,25c
+290  00050713  addi x14,x10,0
+294  00100793  addi x15,x0,1
+298  00059A63  bne x11,x0,2ac
+29C  FFF00513  addi x10,x0,-1
+2A0  00008067  jalr x0,0(x1)
+2A4  00159593  slli x11,x11,0x1
+2A8  00179793  slli x15,x15,0x1
+2AC  00E5F463  bgeu x11,x14,2b4
+2B0  FE05DAE3  bge x11,x0,2a4
+2B4  00000513  addi x10,x0,0
+2B8  00079463  bne x15,x0,2c0
+2BC  00008067  jalr x0,0(x1)
+2C0  00B76663  bltu x14,x11,2cc
+2C4  40B70733  sub x14,x14,x11
+2C8  00F56533  or x10,x10,x15
+2CC  0015D593  srli x11,x11,0x1
+2D0  0017D793  srli x15,x15,0x1
+2D4  FE5FF06F  jal x0,2b8
+2D8  FF310113  addi x2,x2,-13
+2DC  00110113  addi x2,x2,1
+2E0  00812223  sw x8,4(x2)
+2E4  00112423  sw x1,8(x2)
+2E8  00050413  addi x8,x10,0
+2EC  00058C63  beq x11,x0,304
+2F0  00B12023  sw x11,0(x2)
+2F4  F9DFF0EF  jal x1,290
+2F8  00012783  lw x15,0(x2)
+2FC  02F50533  mul x10,x10,x15
+300  40A40433  sub x8,x8,x10
+304  00812083  lw x1,8(x2)
+308  00040513  addi x10,x8,0
+30C  00412403  lw x8,4(x2)
+310  00C10113  addi x2,x2,12
+314  00008067  jalr x0,0(x1)
+318  FF310113  addi x2,x2,-13
+31C  00110113  addi x2,x2,1
+320  41F5D713  srai x14,x11,0x1f
+324  41F55793  srai x15,x10,0x1f
+328  00812223  sw x8,4(x2)
+32C  00912023  sw x9,0(x2)
+330  00050413  addi x8,x10,0
+334  00058493  addi x9,x11,0
+338  00A7C533  xor x10,x15,x10
+33C  00B745B3  xor x11,x14,x11
+340  40E585B3  sub x11,x11,x14
+344  40F50533  sub x10,x10,x15
+348  00944433  xor x8,x8,x9
+34C  00112423  sw x1,8(x2)
+350  F41FF0EF  jal x1,290
+354  00045463  bge x8,x0,35c
+358  40A00533  sub x10,x0,x10
+35C  00812083  lw x1,8(x2)
+360  00412403  lw x8,4(x2)
+364  00012483  lw x9,0(x2)
+368  00C10113  addi x2,x2,12
+36C  00008067  jalr x0,0(x1)
+370  00080000  data
+374  000A0000  data
+378  01400000  data
+37C  000F0000  data
+380  00000014  data
+384  00000034  data
+388  00000054  data
+38C  FFFFFFF4  data
+390  00000000  data
+
+Rewritten so the core does nothing unasked:
+  0x004 jal x1,178: would wait for a quantum
+  0x010 addi x10,x10,20: would wait for a quantum
+  0x018 xori x14,x10,52: would wait for a quantum
+  0x028 slli x14,x14,0x14: would wait for a quantum
+  0x038 lui x14,0x80: bits 19:15 would read x16
+  0x050 lui x14,0xa0: would wait for a quantum
+  0x068 lui x14,0x1400: would wait for a quantum
+  0x080 lui x14,0xf0: bits 19:15 would read x30
+  0x098 addi x14,x0,20: would wait for a quantum
+  0x0A4 lui x14,0x694: bits 19:15 would read x18
+  0x0EC addi x11,x0,20: would wait for a quantum
+  0x100 addi x11,x0,20: would wait for a quantum
+  0x0F8 jal x1,26c: would wait for a quantum
+  0x124 srai x10,x8,0x14: would wait for a quantum
+  0x134 addi x10,x10,20: would wait for a quantum
+  0x004 jal x1,1f8: would wait for a quantum
+  0x140 lui x15,0x80: bits 19:15 would read x16
+  0x114 jal x1,2c8: would wait for a quantum
+  0x0FC jal x1,290: would wait for a quantum
+  0x180 xori x13,x10,20: would wait for a quantum
+  0x18C addi x14,x10,52: would wait for a quantum
+  0x198 addi x7,x0,20: would wait for a quantum
+  0x0E8 jal x1,25c: would wait for a quantum
+  0x1F4 lw x13,20(x14): would wait for a quantum
+  0x200 addi x15,x13,20: would wait for a quantum
+  0x218 addi x15,x15,20: would wait for a quantum
+  0x100 jal x1,2b4: would wait for a quantum
+  0x004 jal x1,238: would wait for a quantum
+  0x124 jal x1,2f8: would wait for a quantum
+  0x238 addi x2,x2,20: would wait for a quantum
+  0x1F0 addi x14,x14,852: would wait for a quantum
+  0x0EC jal x1,280: would wait for a quantum
+  0x270 addi x15,x0,20: would wait for a quantum
+  0x1F4 addi x14,x14,852: would wait for a quantum
+  0x2D4 addi x2,x2,-12: would wait for a quantum
+  0x314 addi x2,x2,-12: would wait for a quantum
+  0x1F4 addi x14,x14,852: would wait for a quantum

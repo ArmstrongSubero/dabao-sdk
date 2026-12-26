@@ -1,31 +1,9 @@
 /*
- * main.c: HMAC-SHA256 and HMAC-SHA512 on the SCE hash engine for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Drives the HMAC calls of the SDK SHA driver (sha_stream.c), which use
- * the engine's own HMAC functions: the key hash for keys longer than a
- * block, pass 1 over the key block XOR 0x36 and the message, and pass 2
- * over the key block XOR 0x5C and the inner hash.
- *
- * Test vectors: RFC 4231, "Identifiers and Test Vectors for HMAC-SHA-224,
- * HMAC-SHA-256, HMAC-SHA-384, and HMAC-SHA-512", test cases 1 to 7 (case
- * 5 truncated to 128 bits as the RFC gives it).
- *
- * Checks, each line ending in PASS or FAIL:
- *   every RFC 4231 case through the one call form, for SHA-256 and
- *   SHA-512;
- *   every case through init, update a byte at a time and final, with a
- *   SHA-256 and a SHA-512 context in turn;
- *   case 7 split at every point into two updates;
- *   two HMAC contexts and a plain SHA-256 context used in turn;
- *   keys of 0, 1, a block less one, a block, a block plus one, 300 and
- *   600 bytes (the last two hash the key over several engine starts) with
- *   messages up to 2000 bytes (several pass 1 starts), against RFC 2104
- *   section 2 built from the streaming hash, which sha_stream checks
- *   against FIPS 180-2;
- *   the return codes for a NULL key and a finished context.
+ * HMAC-SHA256 and HMAC-SHA512 against RFC 4231 test cases 1 to 7
+ * Also checks split updates and key lengths up to 600 bytes.
  */
 
 #include "bao.h"
@@ -229,8 +207,7 @@ static void result(int ok)
     }
 }
 
-/* RFC 2104 section 2 from the streaming hash:
- * H((K0 ^ opad) || H((K0 ^ ipad) || text)) */
+/* RFC 2104, H((K0 ^ opad) || H((K0 ^ ipad) || text)) */
 static int ref256(const uint8_t *k, uint32_t kl, const uint8_t *m, uint32_t ml, uint8_t *out)
 {
     uint8_t k0[64], pad[64], inner[32];

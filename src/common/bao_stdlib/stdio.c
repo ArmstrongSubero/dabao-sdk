@@ -2,9 +2,7 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Minimal printf for the Dabao board.
- * Output goes to UART2 via the UDMA driver.
- *
+ * Small printf for the Dabao board, prints on UART2
  */
 
 #include "bao/stdlib.h"
@@ -12,6 +10,15 @@
 #include "sevs_runtime.h"
 
 #define STDIO_UART 2
+
+/* RTOS hooks, a kernel port holds a lock around mini_printf() with these */
+__attribute__((weak)) void bao_rtos_stdio_lock(void)
+{
+}
+
+__attribute__((weak)) void bao_rtos_stdio_unlock(void)
+{
+}
 
 static void print_unsigned(uint32_t val, int base, int min_digits)
 {
@@ -42,6 +49,8 @@ void mini_printf(const char *fmt, ...)
     SEVS_REQUIRE_NOT_NULL(fmt);
     __builtin_va_list ap;
     __builtin_va_start(ap, fmt);
+
+    bao_rtos_stdio_lock();
 
     while (*fmt) {
         if (*fmt == '%') {
@@ -92,6 +101,8 @@ void mini_printf(const char *fmt, ...)
         }
         fmt++;
     }
+
+    bao_rtos_stdio_unlock();
 
     __builtin_va_end(ap);
 }

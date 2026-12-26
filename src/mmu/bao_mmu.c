@@ -1,45 +1,14 @@
 /*
- * bao_mmu.c: machine mode half of the BAO_MMU sandbox
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Compiled only for BAO_MMU builds, as a machine mode object (its data
- * lives in the region of bao1x_mmu.ld supervisor code cannot reach).
+ * MMU sandbox, machine mode half
  *
- * bao_mmu_init, called by crt0_mmu.S before main, builds identity mapped
- * Sv32 tables from 4 KB pages only:
- *
- *   the supervisor table   what main and the SDK drivers it runs need:
- *                          the program image read and execute, runtime
- *                          storage read only, the supervisor stacks and
- *                          data read and write, the page tables read only,
- *                          the IFRAM DMA buffers and the peripheral pages
- *                          of the supervisor drivers read and write. No
- *                          page of 0x40000000 to 0x4007FFFF, boot0, boot1,
- *                          the security region, the IFR or the machine
- *                          data is in it.
- *
- *   one table per group    the supervisor table plus the machine data and
- *   of services            stack and the register pages that one group of
- *                          drivers uses (SCE, RRAM, CGU, WDT, RTC). The
- *                          RRAM table makes runtime storage writable, never
- *                          the program image, where this code lives.
- *
- * It sets medeleg to 0 (every exception comes here), delegates only the
- * supervisor external interrupt, points stvec at _s_trap_entry and loads
- * satp with the supervisor table.
- *
- * bao_mmu_trap gets every machine trap. An ecall from supervisor mode is a
- * service call: t0 numbers a line of bao_mmu_services.h, a0 to a7 are the
- * arguments. The pointer and length arguments are checked (check_pointers),
- * then the driver runs with satp on the group's table and MPRV set
- * with MPP supervisor, so every load and store it makes is translated: a
- * buffer that runs off its pages faults instead of reaching a register,
- * and the boot chain stays unmapped even for the drivers. Instruction
- * fetch is never translated in machine mode. Anything else is a fault:
- * the cause, the faulting address and the pc are printed and the core
- * halts with every interrupt masked.
+ * bao_mmu_init builds the page tables. main gets one, and each group of
+ * driver services gets its own with only the registers it needs.
+ * The boot chain is in none of them.
+ * bao_mmu_trap handles ecalls from bao_mmu_services.h. Pointers and lengths
+ * are checked before the driver runs. Any other trap prints and halts.
  */
 
 #include <stdint.h>
@@ -57,6 +26,7 @@
 #include "hardware/rtc.h"
 #include "hardware/power.h"
 #include "bao_reset.h"
+#include "bao_keyvault.h"
 #include "bao_mmu_services.h"
 
 #ifndef BAO_MMU_MACHINE_SIDE
@@ -70,9 +40,7 @@
 #define PTE_A   0x040u
 #define PTE_D   0x080u
 
-/* A and D are set on every leaf: the walker in this core never sets them
- * (MmuPlugin), and a core that faults on clear A or D bits would then
- * fault on every access. */
+/* Set A and D here, this core never sets them itself */
 #define MAP_RO  (PTE_V | PTE_R | PTE_A | PTE_D)
 #define MAP_RW  (PTE_V | PTE_R | PTE_W | PTE_A | PTE_D)
 #define MAP_RX  (PTE_V | PTE_R | PTE_X | PTE_A | PTE_D)
@@ -85,8 +53,7 @@
 #define MIP_SEIP      0x00000200u
 #define SATP_SV32     0x80000000u
 
-/* Every range forbidden to supervisor code, checked against each table the
- * supervisor runs under before satp is loaded. */
+/* Ranges that must not be in any page table */
 #define BOOT_CHAIN_REGS_START   0x40000000u
 #define BOOT_CHAIN_REGS_END     0x40080000u
 #define BOOT_START              0x60000000u
@@ -104,6 +71,7 @@ enum {
     BAO_MMU_G_CGU,
     BAO_MMU_G_WDT,
     BAO_MMU_G_RTC,
+    BAO_MMU_G_KEYVAULT,
     BAO_MMU_GROUPS
 };
 
@@ -113,8 +81,7 @@ typedef struct {
     uint32_t flags;
 } mmu_range_t;
 
-/* Register pages of the supervisor drivers (addressmap.h, bao1x_peri.svd,
- * core.svd). Every one is a 4 KB block of its own. */
+/* Register pages of the supervisor drivers, 4 KB each */
 static const mmu_range_t s_periph[] = {
     { 0x50100000u, 0x50101000u, MAP_RW },   /* UDMA_CTRL */
     { 0x50101000u, 0x50105000u, MAP_RW },   /* UDMA UART0 to UART3 */
@@ -142,7 +109,7 @@ static const mmu_range_t s_group_sce[] = {
 
 static const mmu_range_t s_group_rram[] = {
     { 0x40000000u, 0x40001000u, MAP_RW },   /* RRC: RRC_CR, written only */
-    { RUNTIME_STORAGE_START, RUNTIME_STORAGE_END, MAP_RW },  /* RRAM_USER_BASE to RRAM_USER_TOP */
+    { RUNTIME_STORAGE_START, KEYVAULT_BASE, MAP_RW },  /* RRAM_USER_BASE up to the key vault */
 };
 
 static const mmu_range_t s_group_cgu[] = {
@@ -158,6 +125,16 @@ static const mmu_range_t s_group_rtc[] = {
     { 0x40061000u, 0x40062000u, MAP_RW },   /* RTC */
 };
 
+static const mmu_range_t s_group_keyvault[] = {
+    { 0x40000000u, 0x40001000u, MAP_RW },   /* RRC: RRC_CR, written only */
+    { 0x40020000u, 0x40023000u, MAP_RW },   /* SCE RAM segments */
+    { 0x40028000u, 0x40029000u, MAP_RW },   /* SCE_GLBSFR */
+    { 0x40029000u, 0x4002A000u, MAP_RW },   /* SCEDMA */
+    { 0x4002B000u, 0x40030000u, MAP_RW },   /* COMBOHASH, PKE, AES, TRNG, ALU */
+    { 0x40040000u, 0x40041000u, MAP_RW },   /* SYSCTRL (PKE clock) */
+    { KEYVAULT_BASE, KEYVAULT_END, MAP_RW },  /* the key vault page */
+};
+
 typedef struct {
     const mmu_range_t *r;
     uint32_t n;
@@ -169,6 +146,7 @@ static const mmu_group_t s_groups[BAO_MMU_GROUPS] = {
     { s_group_cgu,  sizeof(s_group_cgu)  / sizeof(s_group_cgu[0])  },
     { s_group_wdt,  sizeof(s_group_wdt)  / sizeof(s_group_wdt[0])  },
     { s_group_rtc,  sizeof(s_group_rtc)  / sizeof(s_group_rtc[0])  },
+    { s_group_keyvault, sizeof(s_group_keyvault) / sizeof(s_group_keyvault[0]) },
 };
 
 extern char _program_start[], _image_end[];
@@ -180,10 +158,7 @@ extern char _m_region_start[], _m_region_end[];
 extern char _dma_start[], _dma_end[];
 extern char _s_trap_entry[];
 
-/* Read by the host tests: satp for supervisor code and for each group,
- * and the SRAM layout of bao1x_mmu.ld (main stack bottom and top, trap
- * stack bottom and top, end of supervisor data, page tables start and end,
- * end of the machine region, which starts at the bottom of SRAM). */
+/* For the host tests */
 uint32_t bao_mmu_satp_app;
 uint32_t bao_mmu_satp_group[BAO_MMU_GROUPS];
 const uint32_t bao_mmu_layout[8] = {
@@ -255,8 +230,7 @@ static uint32_t *l0_of(uint32_t pte)
     return (uint32_t *)((pte >> 10) << 12);
 }
 
-/* An L0 table a root shares with the supervisor or base table is copied
- * before this root changes it. */
+/* Copy a shared table before changing it */
 static void map_page(uint32_t *root, uint32_t va, uint32_t flags)
 {
     uint32_t i1 = va >> 22;
@@ -329,7 +303,7 @@ void bao_mmu_init(void)
 
     s_app_root = new_table();
     map_range(s_app_root, (uint32_t)_program_start, (uint32_t)_image_end, MAP_RX);
-    map_range(s_app_root, RUNTIME_STORAGE_START, RUNTIME_STORAGE_END, MAP_RO);
+    map_range(s_app_root, RUNTIME_STORAGE_START, KEYVAULT_BASE, MAP_RO);
     map_range(s_app_root, (uint32_t)_main_stack_bottom, (uint32_t)_main_stack_top, MAP_RW);
     map_range(s_app_root, (uint32_t)_trap_stack_bottom, (uint32_t)_s_data_end, MAP_RW);
     map_range(s_app_root, (uint32_t)_mmu_tables_start, (uint32_t)_mmu_tables_end, MAP_RO);
@@ -342,6 +316,10 @@ void bao_mmu_init(void)
     map_range(s_base_root, (uint32_t)_m_region_start, (uint32_t)_m_region_end, MAP_RW);
 
     for (g = 0; g < BAO_MMU_GROUPS; g++) {
+#ifndef BAO_KEYVAULT
+        if (g == BAO_MMU_G_KEYVAULT)
+            continue;
+#endif
         s_group_root[g] = copy_table(s_base_root);
         for (i = 0; i < s_groups[g].n; i++)
             map_range(s_group_root[g], s_groups[g].r[i].start, s_groups[g].r[i].end,
@@ -349,17 +327,18 @@ void bao_mmu_init(void)
         bao_mmu_satp_group[g] = satp_of(s_group_root[g]);
     }
 
-    /* The forbidden ranges, checked on the table itself rather than trusted
-     * to the lists above. */
+    /* Check the closed ranges on the table itself */
     if (any_mapped(s_app_root, BOOT_CHAIN_REGS_START, BOOT_CHAIN_REGS_END) ||
         any_mapped(s_app_root, BOOT_START, BOOT_END) ||
         any_mapped(s_app_root, SECURITY_START, IFR_END) ||
-        any_mapped(s_app_root, 0x60FFF000u, (uint32_t)_m_region_end))
+        any_mapped(s_app_root, 0x60FFF000u, (uint32_t)_m_region_end) ||
+        any_mapped(s_app_root, KEYVAULT_BASE, KEYVAULT_END))
         fail("supervisor table maps a forbidden page");
     for (g = 0; g < BAO_MMU_GROUPS; g++)
-        if (any_mapped(s_group_root[g], BOOT_START, BOOT_END) ||
+        if (s_group_root[g] && (any_mapped(s_group_root[g], BOOT_START, BOOT_END) ||
             any_mapped(s_group_root[g], SECURITY_START, IFR_END) ||
-            any_writable(s_group_root[g], (uint32_t)_program_start, RUNTIME_STORAGE_START))
+            any_writable(s_group_root[g], (uint32_t)_program_start, RUNTIME_STORAGE_START) ||
+            (g != BAO_MMU_G_KEYVAULT && any_mapped(s_group_root[g], KEYVAULT_BASE, KEYVAULT_END))))
             fail("service table maps a forbidden page");
 
     bao_mmu_satp_app = satp_of(s_app_root);
@@ -418,13 +397,8 @@ static void refuse(const svc_t *s, const char *what, uint32_t arg, uint32_t v)
 }
 
 /*
- * A pointer argument must start on a page supervisor code could read (or
- * write) itself; NULL is passed on for the driver's own check, and the
- * group tables map nothing below 0x40000000. Byte lengths are capped at
- * 2 MB and word counts at 2 MB of words. With every supervisor page at or
- * above 0x50000000, and the machine region at the bottom of SRAM, no
- * buffer that starts on a supervisor page can reach a register page or
- * machine data within that, wherever the driver touches it first.
+ * Largest buffer a service call takes. A pointer must start on a page the
+ * program can use, and 2 MB from there cannot reach a register page.
  */
 #define MAX_BYTES  0x200000u
 #define MAX_WORDS  (MAX_BYTES / 4u)
@@ -454,9 +428,7 @@ static uint32_t run_service(const svc_t *s, const uint32_t *a)
 
     __asm__ volatile ("csrw satp, %0\n\tsfence.vma\n\tcsrs mstatus, %1"
                       :: "r"(bao_mmu_satp_group[s->group]), "r"(MSTATUS_MPRV) : "memory");
-    /* Every driver argument is a 32 bit integer, pointer or enum under the
-     * ilp32 ABI, and a callee ignores the argument registers it does not
-     * declare. */
+    /* All driver arguments are 32 bits, unused ones are ignored */
     r = fn(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
     __asm__ volatile ("csrc mstatus, %1\n\tcsrw satp, %0\n\tsfence.vma"
                       :: "r"(bao_mmu_satp_app), "r"(MSTATUS_MPRV) : "memory");
@@ -505,6 +477,11 @@ void bao_mmu_trap(uint32_t *frame)
             halt();
         }
         s = &s_services[frame[F_T0]];
+        if (s_group_root[s->group] == 0) {
+            mini_printf("\r\nMMU: %s needs the key vault build (a bao_keyvault file in the "
+                        "example's folder)\r\nMMU: halted\r\n", s->name);
+            halt();
+        }
         check_pointers(s, &frame[F_A0]);
         s_active_service = (int32_t)frame[F_T0];
         frame[F_A0] = run_service(s, &frame[F_A0]);
@@ -513,8 +490,7 @@ void bao_mmu_trap(uint32_t *frame)
         return;
     }
 
-    /* Only the supervisor external interrupt is delegated; supervisor code
-     * that raises its own software or timer interrupt lands here. */
+    /* Only the external interrupt is delegated */
     if (cause & 0x80000000u) {
         mini_printf("\r\nMMU: interrupt %u not delegated, pc 0x%08x\r\nMMU: halted\r\n",
                     (unsigned)(cause & 0x1Fu), (unsigned)frame[F_EPC]);

@@ -54,4 +54,8 @@ void dcd_corigine_reinit(uint8_t rhport);
 // subsequent chip reset.
 void dcd_corigine_teardown(uint8_t rhport);
 
+/* Added by Armstrong Subero, 2026 */
+void dcd_corigine_ep0_stall(uint8_t rhport, uint8_t status_dir_out);
+void dcd_corigine_ep_debug(uint8_t ep_addr, uint32_t *running, uint32_t *dw2, uint32_t *enq);
+
 #endif // TUSB_DCD_CORIGINE_UDC_H

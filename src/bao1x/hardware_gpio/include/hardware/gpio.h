@@ -2,11 +2,7 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * GPIO API for the Baochip-1x IOX (I/O Crossbar).
- *
- * The Baochip-1x uses a port-based GPIO architecture with 6 ports (PA-PF),
- * 16 pins each. Unlike the RP2040's flat numbering, port and pin are always
- * specified as separate arguments.
+ * GPIO driver for the Baochip-1x, 6 ports (PA to PF) of 16 pins
  */
 
 #ifndef _HARDWARE_GPIO_H

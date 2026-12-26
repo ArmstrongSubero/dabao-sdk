@@ -1,16 +1,8 @@
 /*
- * main.c: BIO snap to quantum test for baoemu, input and output
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Core 1 toggles BIO pin 6 every few cycles. Core 0 waits for its quantum,
- * reads the pins, waits about forty cycles and reads them again, pushing
- * the two samples to FIFO0 and FIFO1. Without snap input the two samples
- * of a pair often differ; with snap input on core 0's quantum both come
- * from the same strobe and always agree. Then core 2 toggles BIO pin 7
- * freely with snap output on core 3's divider of 1000, so PB7 may only
- * change on those strobes, every 500 CPU cycles.
+ * BIO snap to quantum test, input and output
  */
 
 #include "bao.h"

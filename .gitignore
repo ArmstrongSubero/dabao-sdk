@@ -2,6 +2,7 @@ build/
 verification/
 *.o
 *.elf
+!tools/biotool_runner.elf
 *.bin
 *.uf2
 *.map

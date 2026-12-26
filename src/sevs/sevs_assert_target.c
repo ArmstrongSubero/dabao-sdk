@@ -91,8 +91,7 @@ SEVS_WEAK void sevs_target_disable_irq(void)
     __asm__ volatile ("csrci " BAO_CSR_STATUS ", " BAO_STATUS_IE_IMM ::: "memory");
 }
 
-/* Studio does not compile sevs_hooks_bao1x.c, so the Baochip default
- * writes to the board console itself. A strong override still wins. */
+/* Default writes to the board console, a strong override wins */
 SEVS_WEAK void sevs_target_uart_write_str(const char *s)
 {
     size_t n = 0U;

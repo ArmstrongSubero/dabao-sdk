@@ -1,17 +1,9 @@
 /*
- * rram.c - ReRAM non-volatile storage demo
+ * rram.c
+ * Write to the on chip ReRAM, read it back and verify
+ * Storage for programs is 0x60160000 to 0x603DA000. Never write above it.
  *
- * Demonstrates the on-chip ReRAM as persistent storage (like EEPROM).
- * Writes test data, reads it back, verifies, and shows that data
- * survives across power cycles.
- *
- * The driver handles unaligned addresses and arbitrary lengths.
- * Writes are verified by readback with automatic retry.
- *
- * Safe storage region: 0x60200000 - 0x603FFFFF (upper 2 MB).
- * The lower 2 MB is protected (contains boot0/boot1/firmware).
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB-serial RX
  */
 

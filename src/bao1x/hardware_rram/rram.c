@@ -2,28 +2,24 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * ReRAM driver for the Baochip-1x.
+ * ReRAM driver for the Baochip-1x
  * Based on the Xous bao1x-hal rram.rs by bunnie/CrossBar.
  *
- * Write sequence per page:
- *   1. Write 4 x 64-bit words to the target address (normal mode)
+ * Write sequence for a page
+ *   1. Write 4 x 64-bit words to the target
  *   2. Switch RRC to command mode
- *   3. Write 0x5200 (load buffer command)
- *   4. Write 0x9528 (flush/commit command)
+ *   3. Write 0x5200, load buffer
+ *   4. Write 0x9528, commit
  *   5. Switch RRC back to normal mode
- *   6. Flush VexRiscv data cache
- *   7. Verify by readback
+ *   6. Flush the data cache
+ *   7. Read back and verify
  *
- * Steps 1 through 5 run with mstatus.MIE clear. The controller commits the
- * staged buffer to the last address touched, and an interrupt handler
- * executes from ReRAM, so a handler entered mid sequence redirects the
- * write to the handler's own address. On A0 silicon the hardware write
- * protection over the boot partitions does not stop this, so a misdirected
- * commit can corrupt boot0 or boot1 and leave the part unable to boot.
+ * The page goes to the last RRAM address touched. Steps 1 to 5 run with
+ * interrupts off, and 2 to 5 from the instruction cache, or the write can
+ * land in boot0 or boot1 and brick the chip.
  */
 
-/* Tell rram.h not to install the call-site guard macros here, or they
- * would rewrite the function definitions below. */
+/* Keeps the guard macros in rram.h off the functions below */
 #define RRAM_DRIVER_IMPL
 #include "hardware/rram.h"
 #include "hardware/regs/addressmap.h"
@@ -33,16 +29,14 @@
 
 #define RRC_LOAD_BUFFER     0x5200
 #define RRC_WRITE_BUFFER    0x9528
-/* The upper bits of RRC_CR enable the RRAM access control protections.
- * Xous writes them into the register on every update (SECURITY_MODE in
- * bao1x-hal rram.rs) and the boot chain leaves the register at 0xFC00, so
- * both values below carry them. They are constants: the register itself
- * is never read. */
+/* Access control bits, set on every write as Xous does. Never read RRC_CR. */
 #define RRC_CR_SECURITY     0xFC00u
 #define RRC_CR_NORMAL       (RRC_CR_SECURITY | 0x0u)
 #define RRC_CR_WRITE_CMD    (RRC_CR_SECURITY | 0x2u)
 
 #define RRAM_WRITE_RETRIES  2
+
+#define MSTATUS_MPRV        0x20000u
 
 static void cache_flush(void)
 {
@@ -58,13 +52,20 @@ static void cache_flush(void)
 }
 
 /** @brief Read bytes from ReRAM into a buffer.
- *  @param[in] addr ReRAM byte address to read from.
+ *  @param[in] addr ReRAM byte address, from RRAM_PROGRAM_BASE up to RRAM_USER_TOP.
  *  @param[out] buf Destination buffer.
  *  @param[in] len Number of bytes to read.
  *  @req REQ-DABAO-RRAM-0001 */
 void rram_read(uint32_t addr, uint8_t *buf, uint32_t len)
 {
     SEVS_REQUIRE_NOT_NULL(buf);
+    if (len == 0)
+        return;
+    if (addr < RRAM_PROGRAM_BASE || addr >= RRAM_USER_TOP ||
+        len > RRAM_USER_TOP - addr) {
+        SEVS_ASSERT(0);   /* boot0, boot1, a counter or a key slot */
+        return;
+    }
     /* Flush cache first to get fresh data */
     cache_flush();
     for (uint32_t i = 0; i < len; i++)
@@ -72,63 +73,98 @@ void rram_read(uint32_t addr, uint8_t *buf, uint32_t len)
 }
 
 /*
- * Write exactly one 32-byte aligned page.
- * No bounds checking; caller must validate.
+ * Steps 2 to 5. The first pass only loads the code into the cache, the
+ * second one writes. Keep the nops, they give the controller time.
  */
+static void page_commands(uint32_t page_addr)
+{
+    uint32_t scratch[2];
+    volatile uint32_t *cr = &scratch[0];
+    volatile uint32_t *page = &scratch[1];
+    uint32_t pass = 2;
+
+    __asm__ volatile (
+        "1:                          \n"
+        "sw     %[cmd], 0(%[cr])     \n"
+        "fence                       \n"
+        "sw     %[load], 0(%[page])  \n"
+        "fence                       \n"
+        "sw     %[write], 0(%[page]) \n"
+        "fence                       \n"
+        ".rept  64                   \n"
+        "nop                         \n"
+        ".endr                       \n"
+        "sw     %[normal], 0(%[cr])  \n"
+        "fence                       \n"
+        "mv     %[cr], %[rrc]        \n"
+        "mv     %[page], %[target]   \n"
+        "addi   %[pass], %[pass], -1 \n"
+        "bnez   %[pass], 1b          \n"
+        ".rept  16                   \n"
+        "nop                         \n"
+        ".endr                       \n"
+        : [cr] "+&r" (cr), [page] "+&r" (page), [pass] "+&r" (pass)
+        : [rrc] "r" (&RRC_CR), [target] "r" (page_addr),
+          [cmd] "r" (RRC_CR_WRITE_CMD), [normal] "r" (RRC_CR_NORMAL),
+          [load] "r" (RRC_LOAD_BUFFER), [write] "r" (RRC_WRITE_BUFFER)
+        : "memory");
+}
+
+/* Write one aligned page, the caller checks the address */
 static int write_page_raw(uint32_t page_addr, const uint8_t *data)
 {
     SEVS_ASSERT(RRAM_PAGE_SIZE == 32);
     SEVS_REQUIRE_NOT_NULL(data);
 
+    /* Build the words from bytes, data may be unaligned */
+    uint64_t words[4];
+    for (int i = 0; i < 4; i++) {
+        uint64_t w = 0;
+        for (int b = 7; b >= 0; b--)
+            w = (w << 8) | data[i * 8 + b];
+        words[i] = w;
+    }
+
     uint32_t irq_state = critical_enter();
 
-    /*
-     * RRC_CR is only ever written with the two constants above, never
-     * read. Reading the RRC configuration block from application code is
-     * the access that tripped the tamper counter and killed a board.
-     */
+#ifndef BAO_MMU_MACHINE_SIDE
+    /* Lift the block. A sandbox build has its own page table for this. */
+    __asm__ volatile ("csrc mstatus, %0" :: "r" (MSTATUS_MPRV) : "memory");
+#endif
+
+    /* Never read RRC_CR, a read can brick the board */
 
     /* Normal mode: write 4 x 64-bit words */
     RRC_CR = RRC_CR_NORMAL;
     memory_fence();
 
-    /* Assemble the four 64 bit words from bytes. data is often a byte
-     * buffer with no particular alignment, and a 64 bit load through it
-     * would trap here, inside the critical section. */
     volatile uint64_t *dst = (volatile uint64_t *)(uintptr_t)page_addr;
     for (int i = 0; i < 4; i++) {
-        uint64_t w = 0;
-        for (int b = 7; b >= 0; b--)
-            w = (w << 8) | data[i * 8 + b];
-        dst[i] = w;
+        dst[i] = words[i];
         memory_fence();
     }
 
-    /* Command mode: load + flush */
-    RRC_CR = RRC_CR_WRITE_CMD;
-    memory_fence();
-
-    *(volatile uint32_t *)(uintptr_t)page_addr = RRC_LOAD_BUFFER;
-    memory_fence();
-
-    *(volatile uint32_t *)(uintptr_t)page_addr = RRC_WRITE_BUFFER;
-    memory_fence();
-
-    /* Back to normal */
-    RRC_CR = RRC_CR_NORMAL;
-    memory_fence();
+    /* Command mode, load, flush, back to normal */
+    page_commands(page_addr);
 
     /* Flush data cache */
     cache_flush();
 
+#ifndef BAO_MMU_MACHINE_SIDE
+    /* The block goes back on, if it was on */
+    __asm__ volatile ("csrs mstatus, %0" :: "r" (irq_state & MSTATUS_MPRV) : "memory");
+#endif
+
     critical_exit(irq_state);
+
+    /* The page may hold a key, so this copy of it goes */
+    for (int i = 0; i < 4; i++)
+        ((volatile uint64_t *)words)[i] = 0;
 
     return 0;
 }
 
-/*
- * Verify a page by reading back and comparing.
- */
+/* Read a page back and compare */
 static int verify_page(uint32_t page_addr, const uint8_t *expected)
 {
     SEVS_ASSERT(RRAM_PAGE_SIZE == 32);

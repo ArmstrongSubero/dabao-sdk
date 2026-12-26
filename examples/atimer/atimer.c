@@ -1,17 +1,8 @@
 /*
- * atimer.c - Always-on timer with compare match
+ * atimer.c
+ * Measure elapsed time with the always on timer
  *
- * The ATimer has two channels (AT0, AT1) that count up from zero.
- * Each channel has a compare register; when the counter matches,
- * it can reset, generate an interrupt, or keep counting.
- *
- * AT0 and AT1 can cascade: AT1 clocks from AT0's overflow,
- * creating a 64-bit counter.
- *
- * This example runs AT0 as a free-running counter on PCLK (~44 MHz)
- * and measures elapsed time by reading the counter directly.
- *
- * Wiring:
+ * Wiring
  *   PB1  --> LED --> 330R --> GND
  *   PB14 --> USB-serial RX
  */

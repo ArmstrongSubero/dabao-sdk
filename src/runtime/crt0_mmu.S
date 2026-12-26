@@ -1,29 +1,14 @@
 /*
- * crt0_mmu.S: startup and trap entries for the BAO_MMU sandbox
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Used instead of crt0.S when an example is built with BAO_MMU. Startup
- * runs in machine mode exactly as crt0.S does (interrupts masked first,
- * .bss zeroed, .data copied, for both the supervisor and the machine
- * regions of bao1x_mmu.ld), then bao_mmu_init builds the page tables and
- * turns translation on, and mret enters main in supervisor mode on the
- * main stack at the bottom of SRAM. main returning lands in a supervisor
- * wfi loop.
+ * Startup and trap entries for the MMU sandbox
+ * Starts like crt0.S, then turns the MMU on and enters main in supervisor
+ * mode.
  *
- * Two trap entries, each with the 36 word frame of crt0.S (ra, original
- * sp, x3 to x31, xepc, xstatus, padding):
- *
- * _m_trap_entry  mtvec. Every exception and the ecall services. MPRV is
- *                cleared before the first load or store, since a page
- *                fault inside a service arrives with it still set. The
- *                frame goes on the machine stack, which supervisor code
- *                has no mapping for, and bao_mmu_trap gets its address.
- *
- * _s_trap_entry  stvec. The delegated supervisor external interrupt. The
- *                frame goes on the supervisor trap stack and the SDK's
- *                trap_dispatch runs as it does in machine mode builds.
+ * _m_trap_entry  exceptions and ecalls, on the machine stack. Clears MPRV
+ *                before the first load or store.
+ * _s_trap_entry  interrupts, on the supervisor trap stack
  */
 
 #define FRAME_WORDS 36

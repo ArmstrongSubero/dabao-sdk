@@ -2,8 +2,7 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * UDMA subsystem register offsets.
- * Shared layout used by UART, SPI, I2C channels.
+ * UDMA register offsets shared by UART, SPI and I2C
  */
 
 #ifndef _HARDWARE_REGS_UDMA_H
@@ -11,6 +10,7 @@
 
 /* UDMA control register (clock gating) */
 #define UDMA_CTRL_CG_OFFSET     0x000
+#define UDMA_CTRL_RST_OFFSET    0x008
 
 /* Per-channel register offsets (same layout for UART, SPI, I2C) */
 #define UDMA_RX_SADDR_OFFSET    0x00

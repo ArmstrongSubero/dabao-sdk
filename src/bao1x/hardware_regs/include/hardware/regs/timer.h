@@ -2,8 +2,7 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Timer register definitions for the Baochip-1x.
- * Covers Timer0, TickTimer, ATimer (AT0/AT1), and D11CTIME.
+ * Register definitions for Timer0, TickTimer, ATimer and D11CTIME
  */
 
 #ifndef _HARDWARE_REGS_TIMER_H

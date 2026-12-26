@@ -1,16 +1,9 @@
 /*
- * main.c: a store into the unmapped SRAM gap under the BAO_MMU sandbox
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Built with the SDK's BAO_MMU sandbox (the file bao_mmu next to this one
- * selects it). Supervisor data starts at 0x61021000 and ends a few KB
- * later; nothing from there to the end of SRAM at 0x61200000 is mapped. The program first
- * stores to its own .bss, which must work, then stores to 0x61100000 in
- * the gap, which must end in the sandbox's fault report (store page fault
- * at 0x61100000) and a halt. If the store went through it would land in
- * unused SRAM.
+ * MMU sandbox, a store to unmapped SRAM
+ * Ends in a store page fault at 0x61100000.
  */
 
 #include "bao.h"

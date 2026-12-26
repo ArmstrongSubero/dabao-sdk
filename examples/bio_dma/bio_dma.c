@@ -1,14 +1,9 @@
 /*
- * bio_dma.c - Memory-to-memory DMA using BIO Core 3
+ * bio_dma.c
+ * Memory copy with BIO core 3, checked and timed against memcpy
+ * Core 3 is not free for other programs while DMA is active.
  *
- * Demonstrates hardware memory copy at 700 MHz using the BIO
- * coprocessor as a DMA engine. Copies test data, verifies, and
- * compares timing against CPU memcpy.
- *
- * NOTE: BIO Core 3 is reserved for DMA and unavailable for
- * user BIO programs while DMA is active.
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB-serial RX
  */
 
@@ -35,8 +30,7 @@ int main(void)
     mini_printf("  src_buf at 0x%08x\r\n", (uint32_t)(uintptr_t)src_buf);
     mini_printf("  dst_buf at 0x%08x\r\n\r\n", (uint32_t)(uintptr_t)dst_buf);
 
-    /* Fill source with test pattern using volatile writes
-     * (bypasses CPU data cache so BIO can read from bus) */
+    /* Volatile writes skip the data cache so the BIO sees them */
     for (int i = 0; i < TEST_SIZE; i++)
         ((volatile uint8_t *)src_buf)[i] = (uint8_t)(i & 0xFF);
 

@@ -1,23 +1,11 @@
 /*
- * diskio.c: FatFs disk I/O layer for Baochip-1x / Dabao Board
+ * diskio.c
+ * FatFs disk layer for SPI2 on the Dabao, by Armstrong Subero
+ * Ported from my PIC16F1718 version.
  *
- * Ported from PIC16F1718 version by Armstrong Subero.
- * Uses UDMA SPI2 full-duplex transfers instead of byte-at-a-time MSSP.
- *
- * SPI2 (SPIM2) at 0x50107000, clock gate bit 6
- * Pins: PC0=CLK, PC1=MOSI, PC2=MISO, PC3=CS (all AF2, hardware CS via SOT/EOT)
- * Init at 400 kHz, data at 12.4 MHz (clkdiv=3)
- *
- * Every transfer ends with EOT keep_cs set, so CS stays low from the first
- * command onwards and a command, its token wait and its data block can be
- * spread over several transfers. The card is the only device on SPI2.
- * This is the arrangement that was verified on hardware.
- *
- * Every wait is bounded. A missing or wedged card makes a call fail with
- * RES_ERROR or RES_NOTRDY rather than hanging the program. Token and busy
- * waits are timed with millis(): the SD specification allows a card up to
- * 100 ms to produce a read data token and up to 250 ms of busy after a
- * write, and slow cards use most of it.
+ *   PC0=CLK, PC1=MOSI, PC2=MISO, PC3=CS, all AF2
+ * 400 kHz for init and 12.4 MHz for data.
+ * CS stays low between transfers, the card is the only device on SPI2.
  */
 
 #include <stdint.h>
@@ -25,7 +13,7 @@
 #include "diskio.h"
 #include "bao/stdlib.h"
 
-/* ---- Hardware registers (must match main.c) ---- */
+/* Hardware registers (must match main.c) */
 
 #define IOX_BASE        0x5012F000UL
 #define IOX_CRAFSEL4    (*(volatile uint32_t *)(IOX_BASE + 0x010))
@@ -54,7 +42,7 @@
 #define SPI_CMD_FULL    (0xC << 28)
 #define SPI_EOT_KEEP_CS (1 << 1)
 
-/* ---- Limits ---- */
+/* Limits */
 
 #define SD_BUF_SIZE         2600u
 #define SD_POLL_LIMIT       1000000
@@ -63,19 +51,19 @@
 #define SD_INIT_MS          1000u
 #define SD_POLL_CHUNK       64u
 
-/* ---- DMA buffers in IFRAM ---- */
+/* DMA buffers in IFRAM */
 
 static uint8_t  sd_tx_buf[SD_BUF_SIZE] __attribute__((section(".dma_buffers"))) __attribute__((aligned(4)));
 static uint8_t  sd_rx_buf[SD_BUF_SIZE] __attribute__((section(".dma_buffers"))) __attribute__((aligned(4)));
 static uint32_t sd_cmd_buf[8]          __attribute__((section(".dma_buffers"))) __attribute__((aligned(4)));
 
-/* ---- State ---- */
+/* State */
 
 static uint32_t sd_clkdiv = 122;  /* start at 400 kHz */
 static uint8_t  CardType = 0;
 static DSTATUS  Stat = STA_NOINIT;
 
-/* ---- CRC7 ---- */
+/* CRC7 */
 
 static uint8_t sd_crc7(const uint8_t *data, uint32_t len)
 {
@@ -92,7 +80,7 @@ static uint8_t sd_crc7(const uint8_t *data, uint32_t len)
     return (crc << 1) | 1;
 }
 
-/* ---- Low-level SPI transfer ---- */
+/* Low-level SPI transfer */
 
 static bool spi_wait(void)
 {
@@ -105,8 +93,7 @@ static bool spi_wait(void)
     return false;
 }
 
-/* Full-duplex SPI: send len bytes from sd_tx_buf, receive into sd_rx_buf.
-   Returns false if the previous or this transfer never completed. */
+/* Send and receive len bytes. Returns false on a timeout. */
 static bool spi_full_duplex(uint32_t len)
 {
     uint32_t ci = 0;
@@ -167,9 +154,9 @@ static bool spi_clock_ff(uint32_t len)
     return spi_full_duplex(len);
 }
 
-/* ---- SD command helpers ---- */
+/* SD command helpers */
 
-/* Send SD command, return R1 response or 0xFF on no reply or SPI failure. */
+/* Send a command. Returns R1, or 0xFF if nothing answered. */
 static uint8_t sd_send_cmd(uint8_t cmd, uint32_t arg)
 {
     uint8_t frame[6];
@@ -203,8 +190,7 @@ static uint8_t sd_send_cmd(uint8_t cmd, uint32_t arg)
     return r1;
 }
 
-/* Send command and read 4-byte trailing response (for CMD8, CMD58).
-   resp4 is only written when a complete response was received. */
+/* Send a command and read its 4 byte response (CMD8, CMD58) */
 static uint8_t sd_send_cmd_r7(uint8_t cmd, uint32_t arg, uint8_t *resp4)
 {
     uint8_t frame[6];
@@ -234,7 +220,7 @@ static uint8_t sd_send_cmd_r7(uint8_t cmd, uint32_t arg, uint8_t *resp4)
     return r1;
 }
 
-/* ---- SPI2 hardware init ---- */
+/* SPI2 hardware init */
 
 static void spi2_hw_init(uint32_t clkdiv_val)
 {
@@ -351,7 +337,13 @@ DRESULT disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count)
     if (!count || !buff) return RES_PARERR;
     if (Stat & STA_NOINIT) return RES_NOTRDY;
 
-    if (!(CardType & CT_BLOCK)) sector *= 512;
+    /* Cards of 2 GB and under take byte addresses */
+    uint32_t step = 1;
+    if (!(CardType & CT_BLOCK)) {
+        if (sector >= 0x800000u || count > 0x800000u - sector) return RES_PARERR;
+        sector *= 512;
+        step = 512;
+    }
 
     while (count--) {
         uint8_t frame[6];
@@ -375,10 +367,10 @@ DRESULT disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count)
         }
         if (r1 != 0x00) return RES_ERROR;
 
-        /* Look for the 0xFE data token, first in what is left of the command
-         * transfer (a fast card answers within a byte or two), then in small
-         * chunks for up to 100 ms. The bytes after the token in whichever
-         * transfer holds it are the first bytes of the sector. */
+        /*
+         * Look for the 0xFE data token for up to 100 ms, first in what is left of
+         * the command transfer
+         */
         uint32_t got = 0;
         uint32_t len = 17;
         int found = 0;
@@ -406,7 +398,7 @@ DRESULT disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count)
         for (uint32_t i = 0; got < 512; i++)
             buff[got++] = sd_rx_buf[i];
 
-        sector++;
+        sector += step;
         buff += 512;
     }
 
@@ -420,11 +412,16 @@ DRESULT disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count)
     if (!count || !buff) return RES_PARERR;
     if (Stat & STA_NOINIT) return RES_NOTRDY;
 
-    if (!(CardType & CT_BLOCK)) sector *= 512;
+    /* Cards of 2 GB and under take byte addresses */
+    uint32_t step = 1;
+    if (!(CardType & CT_BLOCK)) {
+        if (sector >= 0x800000u || count > 0x800000u - sector) return RES_PARERR;
+        sector *= 512;
+        step = 512;
+    }
 
     while (count--) {
-        /* Build CMD24 + data as single transaction:
-         * 1 dummy + 6 cmd + 10 response + 1 gap + 1 token + 512 data + 2 CRC + 64 busy = 597 */
+        /* CMD24 and data in one transfer, 597 bytes with dummy, CRC and busy */
         uint8_t frame[6];
         frame[0] = 0x40 | 24;
         frame[1] = (sector >> 24) & 0xFF;
@@ -459,8 +456,7 @@ DRESULT disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count)
         }
         if ((resp & 0x1F) != 0x05) return RES_ERROR;
 
-        /* Wait for the card to finish programming (MISO low while busy),
-         * up to 500 ms. */
+        /* Wait for the card to finish, up to 500 ms */
         int busy_done = 0;
         uint64_t t0 = millis();
         while (!busy_done) {
@@ -471,7 +467,7 @@ DRESULT disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count)
             if (!busy_done && millis() - t0 > SD_WRITE_BUSY_MS) return RES_ERROR;
         }
 
-        sector++;
+        sector += step;
         buff += 512;
     }
 

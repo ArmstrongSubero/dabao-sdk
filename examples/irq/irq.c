@@ -1,14 +1,8 @@
 /*
- * irq.c - Interrupt dispatch system demo
+ * irq.c
+ * Two interrupts, Timer0 for the LED and UART2 TX done
  *
- * Demonstrates the IRQ driver with two interrupt sources:
- *   - Timer0: toggles LED every 500 ms
- *   - UART2 TX done: prints a message when each UART transmit completes
- *
- * Both handlers are registered via irq_set_handler() and dispatched
- * automatically by the IRQ driver's trap_dispatch.
- *
- * Wiring:
+ * Wiring
  *   PB1  --> LED --> 330R --> GND
  *   PB14 --> USB-serial RX
  */

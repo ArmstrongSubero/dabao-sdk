@@ -16,16 +16,7 @@ typedef unsigned int uint;
 
 #define REG32(addr)     (*(volatile uint32_t *)(uintptr_t)(addr))
 
-/*
- * Privilege level of SDK code.
- *
- * Without BAO_MMU everything runs in machine mode. With BAO_MMU (see
- * src/mmu/bao_mmu.h) main and the SDK drivers it calls run in supervisor
- * mode, and the same code uses the supervisor views: sstatus.SIE for
- * critical sections, sie.SEIE and the VexRiscv SIM and SIP arrays (0x9C0,
- * 0xDC0) for interrupts, and the user cycle counter, which this core lets
- * every mode read. All of these are legal in machine mode as well.
- */
+/* Privilege level of SDK code, supervisor with BAO_MMU and machine without */
 #ifdef BAO_MMU
 #define BAO_CSR_STATUS      "sstatus"
 #define BAO_CSR_IE          "sie"
@@ -58,21 +49,9 @@ static inline void memory_fence(void)
 }
 
 /*
- * Critical sections.
- *
- * The RRAM controller stages a write into a buffer and commits it to the
- * last address touched. An interrupt taken between the staging stores and
- * the commit will redirect the write to whatever address the handler
- * touches, and the handler executes from RRAM. Any sequence that drives
- * RRC_CR into write command mode must therefore run with mstatus.MIE
- * clear from the first staging store through the return to normal mode.
- * With BAO_MMU the RRAM write driver runs in machine mode behind an ecall,
- * where machine interrupts are already masked, and these calls work on
- * sstatus.SIE for supervisor code.
- *
- * csrrci clears MIE and returns the previous mstatus in one instruction,
- * so these nest. Always pass the value returned by critical_enter back to
- * critical_exit rather than unconditionally re-enabling.
+ * Critical sections, these nest.
+ * RRAM writes need them, an interrupt in the middle sends the page to the
+ * wrong address.
  *
  *     uint32_t s = critical_enter();
  *     ...
@@ -86,9 +65,11 @@ static inline uint32_t critical_enter(void)
     return state;
 }
 
+/* Puts back the interrupt enable only */
 static inline void critical_exit(uint32_t state)
 {
-    __asm__ volatile ("csrw " BAO_CSR_STATUS ", %0" :: "r" (state) : "memory");
+    __asm__ volatile ("csrs " BAO_CSR_STATUS ", %0"
+                      :: "r" (state & BAO_STATUS_IE) : "memory");
 }
 
 #define BAO_OK              0

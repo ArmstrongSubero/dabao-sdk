@@ -2,13 +2,12 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * PKE elliptic curve operations for the Baochip-1x: SECG prime curves,
- * X25519 and Ed25519 point arithmetic.
+ * Elliptic curve operations on the PKE, SECG curves, X25519 and Ed25519
  *
- * Ported from the CrossBar Daric SDK drivers/Src/sce/pke_curve.c and
- * sdma.c, with the call sequencing of middleware/crossbar/crypto/ll_api.c
- * (Copyright 2024 to 2026 CrossBar, Inc., Apache 2.0). The curve constant
- * tables are the vendor's, unchanged.
+ * Ported from the CrossBar Daric SDK drivers/Src/sce/pke_curve.c,
+ * sdma.c and middleware/crossbar/crypto/ll_api.c
+ * (Copyright 2024 to 2026 CrossBar, Inc., Apache 2.0).
+ * The curve tables are unchanged.
  */
 
 #include "bao/platform.h"
@@ -66,8 +65,7 @@ static bool aligned4(const void *p)
     return ((uintptr_t)p & 3u) == 0;
 }
 
-/* SCE internal DMA, segment to segment inside SCE RAM. Offsets and size
- * are in words. */
+/* Copy inside the SCE RAM, offsets and size in words */
 static int ich_copy(uint32_t seg_r, uint32_t off_r, uint32_t seg_w,
                     uint32_t off_w, uint32_t words)
 {
@@ -98,9 +96,8 @@ static int pob_to_pib(uint32_t off_w, uint32_t words)
 }
 
 /*
- * Load a curve: p, then the second constant (a for SECG curves, d for
- * Ed25519, (A plus 2) / 4 for X25519), then H = 2^bits(p), and run
- * ECINIT. mod_len is the bit length of the scalar about to be used, or 0.
+ * Load a curve and run ECINIT. The second constant is a for SECG, d for
+ * Ed25519 and (A + 2) / 4 for X25519. mod_len is the scalar's bit length.
  */
 static int curve_load(const uint32_t *p, uint32_t p_words, const uint32_t *d,
                       uint32_t d_words, uint32_t mod_len)
@@ -262,8 +259,7 @@ int pke_ecc_point_mul(pke_curve_t curve, const uint32_t *k,
     if (kbits == 0)
         return PKE_ERR_ARG;
     if (kbits == 1) {
-        /* The ECPM ladder runs OPTEW iterations, so k = 1 gives garbage.
-         * 1 * p is p. */
+        /* The engine gives garbage for k = 1, so copy the point */
         for (uint32_t i = 0; i < 2u * c->words; i++)
             out[i] = p[i];
         return PKE_OK;

@@ -1,8 +1,6 @@
 /*
- * Baochip-1x memory map rig: guard and trap path checks.
- *
- * Runs inside the unicorn model in baochip_emu.py, never on hardware.
- * Every result lands in results[] which the host reads back.
+ * Memory map and trap checks for the unicorn model in baochip_emu.py
+ * Never run this on hardware.
  */
 
 #include "bao.h"
@@ -82,10 +80,7 @@ int main(void)
 
     for (i = 0; i < sizeof(buf); i++) buf[i] = (uint8_t)(0xA0u + i);
 
-    /* Addresses go through a volatile so the compile time guard in
-     * rram.h cannot see them (it refuses the constant forms outright,
-     * which is checked separately by the host). This exercises the
-     * runtime guards in the driver itself. */
+    /* Volatile hides the address from the build time guards in rram.h */
     volatile uint32_t a[16];
     a[0] = 0x60000000u; a[1] = 0x60020000u; a[2] = 0x6005FFF0u; a[3] = 0x603DA000u;
     a[4] = 0x603D9FF0u; a[5] = 0x60300000u; a[6] = 0x60040000u; a[7] = 0x603D9FE0u;
@@ -93,10 +88,8 @@ int main(void)
     a[12] = 0x61000000u;
 
     /*
-     * Cases that must end in sevs_target_halt rather than return. The
-     * host selects one, runs, and expects the halt with a crash record.
-     * Case 6 and 7 are rig self tests: a misbehaving application that
-     * touches boot0 or the RRC directly must be caught by the model.
+     * Cases that must halt. 6, 7, 8, 11 and 12 touch the closed regions and
+     * must end in a page fault.
      */
     switch (RIG_CASE) {
     case 1: results[0] = (uint32_t)bio_allow_range(0, a[10], 0x20000u); break;   /* overlaps boot0 */
@@ -108,6 +101,12 @@ int main(void)
     case 7: results[0] = *(volatile uint32_t *)(uintptr_t)(a[9] & 0x40000000u); break; /* app read of RRC */
     case 8: results[0] = *(volatile uint32_t *)(uintptr_t)a[3]; break;           /* app read of security region */
     case 9: results[0] = (uint32_t)bio_allow_range(4, a[12], 0x1000u); break;    /* bad window */
+    case 10: results[0] = (uint32_t)bio_allow_range(0, a[9] & 0x40000000u, 0x1000u); break; /* overlaps the RRAM controller */
+    case 11: results[0] = *(volatile uint32_t *)(uintptr_t)((a[9] & 0x40000000u) + 0x41004u); break; /* app read of the watchdog */
+    case 12: *(volatile uint32_t *)(uintptr_t)((a[9] & 0x40000000u) + 0x40080u) = 0x55AAu; break; /* app store to the clock unit */
+    case 14: rram_read(a[1], buf, 32); break;                                    /* read of boot1 */
+    case 15: rram_read(a[4], buf, 32); break;                                    /* runs into the security region */
+    case 16: results[0] = (uint32_t)bio_allow_range(0, (a[9] & 0x40000000u) + 0x3F000u, 0x2000u); break; /* overlaps the boot chain registers */
     default: break;
     }
     if (RIG_CASE != 0) {

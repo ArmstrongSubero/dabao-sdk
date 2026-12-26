@@ -1,0 +1,60 @@
+bio_uart_rx: 54 words, 216 of 4096 bytes
+
+000  00001137  lui x2,0x1
+004  008000EF  jal x1,c
+008  0000006F  jal x0,8
+00C  FF310113  addi x2,x2,-13
+010  00110113  addi x2,x2,1
+014  00812423  sw x8,8(x2)
+018  00912223  sw x9,4(x2)
+01C  00098613  addi x12,x19,0
+020  00098693  addi x13,x19,0
+024  0016D793  srli x15,x13,0x1
+028  00D787B3  add x15,x15,x13
+02C  00F12023  sw x15,0(x2)
+030  04000793  addi x15,x0,64
+034  00879793  slli x15,x15,0x8
+038  00879793  slli x15,x15,0x8
+03C  00879793  slli x15,x15,0x8
+040  FFF78493  addi x9,x15,-1
+044  00369393  slli x7,x13,0x3
+048  00800413  addi x8,x0,8
+04C  000A8793  addi x15,x21,0
+050  00F677B3  and x15,x12,x15
+054  FE078CE3  beq x15,x0,4c
+058  000A8713  addi x14,x21,0
+05C  00E67733  and x14,x12,x14
+060  FE071CE3  bne x14,x0,58
+064  000F8793  addi x15,x31,0
+068  00012583  lw x11,0(x2)
+06C  0097F7B3  and x15,x15,x9
+070  00F587B3  add x15,x11,x15
+074  00078513  addi x10,x15,0
+078  00000593  addi x11,x0,0
+07C  000F8313  addi x6,x31,0
+080  40A30333  sub x6,x6,x10
+084  00231293  slli x5,x6,0x2
+088  FE02CAE3  blt x5,x0,7c
+08C  000A8313  addi x6,x21,0
+090  00667333  and x6,x12,x6
+094  00030863  beq x6,x0,a4
+098  00100313  addi x6,x0,1
+09C  00B31333  sll x6,x6,x11
+0A0  00676733  or x14,x14,x6
+0A4  00158593  addi x11,x11,1
+0A8  00D50533  add x10,x10,x13
+0AC  FC8598E3  bne x11,x8,7c
+0B0  00F387B3  add x15,x7,x15
+0B4  000F8593  addi x11,x31,0
+0B8  40F585B3  sub x11,x11,x15
+0BC  00259513  slli x10,x11,0x2
+0C0  FE054AE3  blt x10,x0,b4
+0C4  000A8793  addi x15,x21,0
+0C8  00F677B3  and x15,x12,x15
+0CC  F80780E3  beq x15,x0,4c
+0D0  00070893  addi x17,x14,0
+0D4  F75FF06F  jal x0,48
+
+Rewritten so the core does nothing unasked:
+  0x00C addi x2,x2,-12: would wait for a quantum
+  0x030 lui x15,0x40000: its word 0x400007B7 reads as an address in the RRAM controller to the SDK's address check

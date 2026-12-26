@@ -2,8 +2,7 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * IOX (I/O Crossbar) register offsets.
- * Base address: IOX_BASE (0x5012F000)
+ * IOX register offsets from IOX_BASE (0x5012F000)
  */
 
 #ifndef _HARDWARE_REGS_IOX_H

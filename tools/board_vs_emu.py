@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-board_vs_emu.py: run examples on the Dabao and on baoemu and compare the console output
+board_vs_emu.py: run examples on the Dabao and on baoemu and compare them
 
 Copyright (c) 2026 Armstrong Subero
 SPDX-License-Identifier: Apache-2.0
@@ -39,11 +39,12 @@ def find_emu(given):
     if given:
         return given
     exe = "baoemu.exe" if WIN else "baoemu"
-    for p in (os.path.join(ROOT, "baoemu", "build", exe),
-              os.path.join(ROOT, "baoemu", "bin", "windows" if WIN else "linux", exe)):
-        if os.path.exists(p):
-            return p
-    sys.exit("baoemu not found, build it in baoemu/ or pass --emu")
+    for place in (ROOT, os.path.dirname(ROOT)):
+        for p in (os.path.join(place, "baoemu", "build", exe),
+                  os.path.join(place, "baoemu", "bin", "windows" if WIN else "linux", exe)):
+            if os.path.exists(p):
+                return p
+    sys.exit("baoemu not found, put it beside the SDK or pass --emu")
 
 
 def build(name, mmu):

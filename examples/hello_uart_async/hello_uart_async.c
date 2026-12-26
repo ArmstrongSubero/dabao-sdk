@@ -1,11 +1,8 @@
 /*
- * hello_uart_async.c - Non-blocking UART transmit demo
+ * hello_uart_async.c
+ * Blink an LED while the UART sends in the background
  *
- * Demonstrates uart_write_async: the CPU kicks off a UART DMA
- * transfer and immediately continues doing other work (toggling
- * an LED) while the data transmits in the background.
- *
- * Wiring:
+ * Wiring
  *   PB1  --> LED --> 330R --> GND
  *   PB14 --> USB-serial RX
  */
@@ -72,10 +69,7 @@ int main(void)
         }
     }
 
-    /*
-     * Do other work while UART transmits.
-     * This loop is bounded for SEVS/JPL-style compliance.
-     */
+    /* Blink while the UART sends, bounded loop */
     {
         uint32_t guard;
 

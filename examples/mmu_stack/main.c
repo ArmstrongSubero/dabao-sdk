@@ -1,19 +1,9 @@
 /*
- * main.c: a runaway recursion under the BAO_MMU sandbox
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Built with the SDK's BAO_MMU sandbox (the file bao_mmu next to this one
- * selects it). main runs in supervisor mode with its 8 KB stack at
- * 0x6101D000 to 0x6101F000 and an unmapped guard page below it. The
- * recursion never returns, so the stack runs down into the guard page and
- * the first push there must end in the sandbox's fault report: a store
- * page fault at an address in 0x6101C000 to 0x6101CFFF, then a halt.
- *
- * Every store stays inside the main stack and its guard page even if the
- * page table were not in force: each level checks its own frame address
- * and stops 3 KB into the guard page, and says so.
+ * MMU sandbox, a runaway recursion
+ * Ends in a store page fault in the guard page under the main stack.
  */
 
 #include "bao.h"

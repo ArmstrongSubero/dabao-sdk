@@ -1,11 +1,8 @@
 /*
- * i2c_async.c - Non-blocking I2C reads from MPU6050
+ * i2c_async.c
+ * Read an MPU6050 in the background while the LED blinks
  *
- * Demonstrates async I2C: the CPU kicks off a 14-byte sensor
- * read and does other work (toggles LED, counts cycles) while
- * the I2C DMA runs in the background.
- *
- * Wiring:
+ * Wiring
  *   PB11 (header pin 27) --> SCL (with 4.7K pull-up to 3V3)
  *   PB12 (header pin 26) --> SDA (with 4.7K pull-up to 3V3)
  *   PB1  --> LED --> 330R --> GND

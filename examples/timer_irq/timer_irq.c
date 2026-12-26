@@ -1,13 +1,8 @@
 /*
- * timer_irq.c - LED blink driven by Timer0 interrupt
+ * timer_irq.c
+ * Blink an LED from a 500 ms Timer0 interrupt
  *
- * Configures Timer0 to fire an interrupt every 500 ms.
- * The interrupt handler toggles the LED on PB1.
- * The main loop is free to do other work.
- *
- * Uses the IRQ dispatch driver for interrupt handling.
- *
- * Wiring:
+ * Wiring
  *   PB1 (header pin 29) --> LED --> 330R --> GND
  *   PB14 --> USB-serial RX
  */

@@ -1,19 +1,17 @@
 /*
- * w25q_flash.c - W25Q external NOR flash demo
+ * w25q_flash.c
+ * Erase, write and read a W25Q flash chip on QSPI1
  *
- * Demonstrates read, erase, write, and verify on an external
- * W25Q-series flash chip connected to the Dabao QSPI1 port.
- *
- * Wiring:
+ * Wiring
  *   PC11 (QSPI1_CLK)  --> W25Q CLK
  *   PC7  (QSPI1_D0)   --> W25Q DI (MOSI)
  *   PC8  (QSPI1_D1)   --> W25Q DO (MISO)
  *   PC9  (QSPI1_D2)   --> W25Q /WP  (or IO2 for quad)
  *   PC10 (QSPI1_D3)   --> W25Q /HOLD (or IO3 for quad)
  *   PC12 (QSPI1_CS0)  --> W25Q /CS
- *   3V3                --> W25Q VCC
- *   GND                --> W25Q GND
- *   PB14               --> USB-serial RX (for UART output)
+ *   3V3               --> W25Q VCC
+ *   GND               --> W25Q GND
+ *   PB14              --> USB-serial RX
  */
 
 #include "bao.h"

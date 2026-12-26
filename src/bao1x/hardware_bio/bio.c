@@ -1,104 +1,44 @@
 /*
- * bio.c - BIO Coprocessor Driver for Baochip-1x
- *
- * Implements the BIO driver API defined in bao_bio.h.
- * See that header for full documentation of each function.
- *
- * This driver is stateless: it does not track which cores or pins are
- * in use. The programmer is responsible for avoiding resource conflicts.
- * This is appropriate for bare metal single-developer environments.
- *
- * The init sequence follows the Rust HAL (bao1x-hal/src/bio_hw.rs)
- * reference implementation.
+ * bio.c
+ * BIO coprocessor driver for the Baochip-1x
+ * Based on the Rust HAL (bao1x-hal/src/bio_hw.rs).
+ * Does not track which cores or pins are in use.
  */
 
 #include "hardware/bio.h"
+#define BAO_DRIVER
+#include "bao/bao_forbidden.h"
 #include "sevs_runtime.h"
 
-/*
- * Clock gating unit registers. boot1 leaves BIO running at 350 MHz, and
- * reaching 700 MHz needs the fast mode divider written here before the
- * cores are started.
- */
-#define SFR_CGUFD_CFGFDCR_0_4_0   (*(volatile uint32_t *)(0x40040000 + 0x14))
-#define SYSCTRL_SFR_CGUSET        (*(volatile uint32_t *)(0x40040000 + 0x2c))
+/* Clock registers, needed to go from boot1's 350 MHz to 700 MHz */
+#define SFR_CGUFD_CFGFDCR_0_4_0   (0x40040000u + 0x14u)
+#define SYSCTRL_SFR_CGUSET        (0x40040000u + 0x2cu)
 #ifdef BAO_MMU
 /* The CGU page is machine mode only; src/mmu writes the same two values. */
 void bao_mmu_bio_clock(int fast);
 #endif
-/*
- * We store fclk so bio_set_target_freq() can compute dividers.
- * This is the only piece of "state" in the driver.
- */
+/* Kept for the divider calculations */
 static uint32_t s_fclk_hz = 0;
 
 /*
- * Starting a core without running anything stale
- *
- * A write to SFR_CTRL reaches the cores in stages (bio_bdma.sv 502, 565,
- * 566, 1842 to 1849, apb_ac2r 2331): the enable bits load into en_sync
- * three aclk after the pclk edge that takes the write, but the restart bits
- * load one pclk later and reach the core through three more aclk flops
- * (447 to 449, 1931). So a core that is enabled from a stopped state runs
- * on from wherever its clock stopped for about one pclk before its reset
- * arrives. Its RAM port is its own again by then (imem_wr_mode is en_sync,
- * 1738), so it fetches from the program the host just loaded, at its old pc
- * and with its old registers. A restart sent while the core is stopped does
- * nothing to it, because its clock is gated (stall includes ~en_sync, 695
- * to 702, 1867) and picorv32's reset is synchronous (picorv32.v 1545).
- *
- * The one state that does nothing for that pclk is the trap state:
- * cpu_state_trap only sets trap (picorv32.v 1575), the register file write
- * and read enables need cpu_state fetch and ld_rs1 (1460 to 1462), so no
- * FIFO, GPIO, event or quantum access is made and no load or store is
- * started, and the memory interface only drops mem_valid (622 to 627), so
- * the RAM is not read either. A trapped core is not stalled, so its clock
- * runs and the reset lands.
- *
- * One more effect: while the decoder holds x20 in rs1 or rs2, quanta_halt is
- * high whatever resetn is (bio_bdma.sv 2106, 2199, 2242), and it keeps
- * mem_valid_d high (1835), so the first fetch after the reset is ready at
- * once and takes the RAM output as it was (1839) instead of the word at pc
- * 0. A trapped core does not read its RAM, so that output is what the host
- * last read or wrote in that RAM (1826, 1762). bio_start_cores therefore
- * reads word 0 of each core last, right before the start write: the first
- * instruction is then word 0 either way.
- *
- * So every way this driver stops a core leaves it trapped ("parked"):
- * bio_init ends mem_init with ebreak and waits for the trap, bio_stop_cores
- * and bio_stop_all park what they stop, bio_load_code parks a stopped core
- * before it writes the new program, and bio_start_cores stops and parks any
- * running core first, so it only ever enables trapped cores.
+ * Fix for a stale start. A stopped core runs its old code for about one
+ * pclk before a restart lands, so stop every core on an ebreak and start
+ * only cores that are trapped there.
  */
 
-/* ebreak: with ENABLE_IRQ 0 and CATCH_ILLINSN 1 it goes to cpu_state_trap
- * (picorv32.v 1711). Its rs1 field is 0 and its rs2 field 1, so a core
- * trapped on it does not hold x20 in its decoder. */
+/* ebreak, traps the core */
 #define BIO_EBREAK_WORD 0x00100073u
 
-/* Bounded wait for parked cores to report trap. Each read is one APB
- * transfer, at least two pclk, so this is at least 256 pclk (about 3 us at
- * 87.5 MHz). The trap comes about 3 pclk and 20 aclk after the enable. The
- * bound is kept short because a core that did not trap is running its old
- * program at a quantum every aclk until the attempt ends. */
+/* Polls while a parked core traps, about 3 us */
 #define BIO_PARK_POLLS  128u
 
-/* Bounded wait for mem_init to trap in bio_init (it goes through the
- * memory gutter, whose timing the BIO RTL does not give). */
+/* Polls while mem_init runs */
 #define BIO_INIT_POLLS  4096u
 
 /* Whole RAM copy for the second park attempt (see bio_park). */
 static uint32_t s_park_ram[BIO_IMEM_WORDS];
 
-/*
- * Wait out the crossing of a CTRL write. Each APB transfer takes at least
- * two pclk at the AHB to APB bridge (setup and access, soc_ifsub.sv 158 to
- * 168), and transfers do not overlap, so three reads put six pclk between
- * the write and what follows. The write's reset ends 3 pclk plus 3 aclk
- * after its edge, and the action pulse acknowledge, which blinds
- * cdc_blinded to a second CTRL write until it is back (lib/cdc_blinded.v),
- * is back by then too.
- */
+/* Three APB reads, long enough for a CTRL write to reach the cores */
 static void ctrl_settle(void)
 {
     (void)BIO_SFR_CFGINFO;
@@ -113,8 +53,7 @@ static void ctrl_write(uint32_t v)
     ctrl_settle();
 }
 
-/* SFR_CTRL reads back only the four enable bits (apb_ac2r prdata32 is
- * prdata[3:0], bio_bdma.sv 2357). */
+/* Only the four enable bits read back */
 static uint32_t ctrl_enabled(void)
 {
     return BIO_SFR_CTRL & 0xFu;
@@ -138,25 +77,9 @@ static uint32_t not_trapped(uint32_t mask)
 }
 
 /*
- * One park attempt for the stopped cores in need. With whole set (one core
- * only) every RAM word is ebreak during the attempt, else only word 0.
- * Returns the cores that did not trap.
- *
- * The core is enabled with its restart bit. It runs on from where it
- * stopped for about a pclk, in the program it was stopped in (still in its
- * RAM), then the reset takes it to pc 0, where it traps on ebreak. It is
- * stopped again and its RAM put back.
- *
- * The reset needs the core clock. A FIFO or event stall drops when resetn
- * falls (ren1, ren2 and wen are gated by resetn, picorv32.v 1460 to 1462,
- * and event_mask resets with it, bio_bdma.sv 2093). Only a quantum wait
- * holds the clock (quanta_rd is not gated, 2199, 2242), so the core's
- * divider is set to 0, a quantum every aclk (pio_divider.v 52: with the
- * divider 0, use_divider and divint_1 are 0, so penable is 1), and its
- * external clock is turned off while it parks.
- *
- * Word 0 is read back last before the enable, so the RAM output the core
- * sees (1826, 1835 to 1839) is ebreak.
+ * Try to park the cores in need. Returns the ones that did not trap.
+ * whole fills the IMEM with ebreak, otherwise word 0 only.
+ * Divider 0 keeps the core clock running so the reset lands.
  */
 static uint32_t park_attempt(uint32_t need, int whole)
 {
@@ -193,8 +116,7 @@ static uint32_t park_attempt(uint32_t need, int whole)
     }
     BIO_SFR_CTRL = ctrl_enabled() & ~need;
 
-    /* The cores stop three aclk after that write's edge; each access below
-     * is a later APB transfer, so the RAM ports are the host's again. */
+    /* The cores have stopped by the next access */
     for (c = 0; c < 4; c++) {
         volatile uint32_t *imem = bio_imem(c);
         if (!(need & (1u << c))) {
@@ -215,28 +137,9 @@ static uint32_t park_attempt(uint32_t need, int whole)
 }
 
 /*
- * Park the stopped cores in mask: leave them trapped, on ebreak, with
- * their RAM, divider, external clock setting and FIFO as they were.
- *
- * The first attempt changes only word 0 and costs about 25 APB transfers,
- * a microsecond or so; a core that was not trapped gets a second one of
- * those once it has trapped (see below). It can fail only if the reset lands while the
- * decoder holds x20 and the stale RAM output it then runs at pc 0 leads
- * somewhere that never reaches word 0. The second attempt makes every RAM
- * word ebreak, so whatever the core fetches or takes from the RAM output
- * traps it; only an instruction already in flight when it stopped can
- * finish first. It costs about 3000 APB transfers (about 70 us), and only
- * runs after a first attempt failed.
- *
- * The restart clears the FIFO with the core's number (bio_bdma.sv 1969),
- * so with keep_fifo its words are read out first and pushed back after.
- * That FIFO is cleared and refilled while other cores run: a running core
- * that pushes into it or pops it during the park can lose a word or see
- * one twice (host pushes win over core pushes, 716 to 756, and a pop of an
- * empty FIFO returns its last word, 433), and its level events (796 to
- * 805) pass through the levels on the way, which can raise a pioirq or wake
- * a core waiting on x30. Not safe to call from an interrupt handler
- * (s_park_ram and the CTRL read, modify, write).
+ * Leave the stopped cores in mask trapped on ebreak, IMEM and settings kept.
+ * If word 0 is not enough, try again with the whole IMEM as ebreak.
+ * keep_fifo saves the FIFO words. Do not call from an interrupt.
  */
 static void bio_park(uint32_t mask, int keep_fifo)
 {
@@ -266,15 +169,7 @@ static void bio_park(uint32_t mask, int keep_fifo)
         }
     }
 
-    /*
-     * A core that is not trapped yet may trap on something other than the
-     * ebreak placed here (an illegal word of its old program, whose rs
-     * fields could hold 20). So once it has trapped it gets one more
-     * attempt. From the trap state that attempt cannot go wrong: nothing
-     * runs before the reset, the reset lands (divider 0), and the first
-     * fetch after it is ebreak whether or not x20 was decoded, so it ends
-     * trapped on ebreak with the decoder holding ebreak.
-     */
+    /* Cores that trapped just now get a second try to land on our ebreak */
     running = not_trapped(mask);
     left = park_attempt(mask, 0);
     for (c = 0; c < 4; c++) {
@@ -293,29 +188,17 @@ static void bio_park(uint32_t mask, int keep_fifo)
     }
 }
 
-/** @brief Open one DMA whitelist window so BIO cores can reach a memory range.
+/**
+ * @brief Open a DMA window so BIO cores can reach a memory range.
  *
- * BIO load and store access to main memory is blocked by a whitelist that
- * is empty at reset. A core reading an unlisted address gets zero back
- * rather than a fault, which makes the failure look like a dead bus. Four
- * windows are available.
- *
- * The hardware compares addr[31:12], so base and length are both counted
- * in 4 KB pages:
- *
- *   match = (addr[31:12] >= base) && (addr[31:12] < base + length)
- *
- * The start is rounded down to a page and the end up, so a window always
- * covers at least the range asked for.
- *
- * Example, opening all of SRAM:
- *   bio_allow_range(0, 0x61000000u, 0x200000u);
- *
- *  @param[in] window Window index, 0 to 3.
- *  @param[in] addr Start address.
- *  @param[in] len Length in bytes.
- *  @return 0 on success, -1 on a bad window index or zero length.
- *  @req REQ-DABAO-BIO-0012 */
+ * BIO access to memory is closed at reset and a closed read returns zero.
+ * Windows are rounded out to 4 KB pages.
+ * @param[in] window Window index, 0 to 3.
+ * @param[in] addr Start address.
+ * @param[in] len Length in bytes.
+ * @return 0 on success, -1 on a bad window index or zero length.
+ * @req REQ-DABAO-BIO-0012
+ */
 int bio_allow_range(uint32_t window, uint32_t addr, uint32_t len)
 {
     volatile uint32_t *base_reg;
@@ -327,13 +210,8 @@ int bio_allow_range(uint32_t window, uint32_t addr, uint32_t len)
     if (len == 0) return -1;
 
     /*
-     * Never open a window over boot0, boot1 or the security region.
-     * 0x60000000 is boot0 and 0x60020000 is boot1; a BIO core with
-     * write access there can brick the part, and there is no recovery
-     * path because every recovery mechanism lives inside boot1. From
-     * 0x603DA000 up are the one way counters and key slots. The program
-     * image and runtime storage in between are allowed. The end is
-     * computed as a last byte so a length that would wrap cannot pass.
+     * Refuse boot0, boot1, the counters and the boot chain registers.
+     * A BIO write there bricks the chip and the MMU does not cover BIO cores.
      */
     if (len - 1u > 0xFFFFFFFFu - addr) return -1;
     {
@@ -342,8 +220,16 @@ int bio_allow_range(uint32_t window, uint32_t addr, uint32_t len)
             SEVS_ASSERT(0);   /* window overlaps boot0 or boot1 */
             return -1;
         }
-        if (last >= 0x603DA000u && addr < 0x60400000u) {
+        if (last >= 0x603DA000u && addr < 0x61000000u) {
             SEVS_ASSERT(0);   /* window overlaps the security region */
+            return -1;
+        }
+        if (last >= 0x40000000u && addr < 0x40010000u) {
+            SEVS_ASSERT(0);   /* window overlaps the RRAM controller */
+            return -1;
+        }
+        if (last >= 0x40040000u && addr < 0x40080000u) {
+            SEVS_ASSERT(0);   /* window overlaps the boot chain registers */
             return -1;
         }
         first_page = addr >> 12;
@@ -372,22 +258,16 @@ int bio_init(uint32_t fclk_hz)
 
     s_fclk_hz = fclk_hz;
 
-    /*
-     * Select the BIO clock domain before anything else. boot1 hands the
-     * block over at 350 MHz; asking for more than 400 MHz switches the
-     * divider to fast mode. The threshold is a mode selection, not a
-     * rounding: 700 MHz needs fast mode, 350 MHz needs slow, and there
-     * is nothing in between.
-     */
+    /* Set the BIO clock first, above 400 MHz needs fast mode */
 #ifdef BAO_MMU
     bao_mmu_bio_clock(fclk_hz > 400000000u);
 #else
     if (fclk_hz > 400000000u) {
-        SFR_CGUFD_CFGFDCR_0_4_0 = 0x070001ff;   /* fast mode  */
-        SYSCTRL_SFR_CGUSET      = 0x32;
+        BAO_DRIVER_WRITE32(SFR_CGUFD_CFGFDCR_0_4_0, 0x070001ffu);   /* fast mode  */
+        BAO_DRIVER_WRITE32(SYSCTRL_SFR_CGUSET, 0x32u);
     } else {
-        SFR_CGUFD_CFGFDCR_0_4_0 = 0x0700017f;   /* slow mode  */
-        SYSCTRL_SFR_CGUSET      = 0x32;
+        BAO_DRIVER_WRITE32(SFR_CGUFD_CFGFDCR_0_4_0, 0x0700017fu);   /* slow mode  */
+        BAO_DRIVER_WRITE32(SYSCTRL_SFR_CGUSET, 0x32u);
     }
 #endif
 
@@ -404,10 +284,7 @@ int bio_init(uint32_t fclk_hz)
     BIO_SFR_QDIV2 = 0;
     BIO_SFR_QDIV3 = 0;
 
-    /*
-     * Fill all IMEM with halt instructions (jump-to-self).
-     * Core 0 must be disabled for the host to access IMEM.
-     */
+    /* Fill the IMEM with halts, core 0 must be off for this */
     for (i = 0; i < 4; i++) {
         volatile uint32_t *imem = bio_imem(i);
         uint32_t w;
@@ -427,10 +304,7 @@ int bio_init(uint32_t fclk_hz)
         }
     }
 
-    /*
-     * Briefly run all cores to flush any internal pipeline state,
-     * then drain all FIFOs. This follows the Rust HAL init sequence.
-     */
+    /* Run the cores briefly, then drain the FIFOs, same as the Rust HAL */
     BIO_SFR_CTRL = BIO_CTRL_START_ALL;
 
     /* Read each FIFO 16 times to drain any stale data */
@@ -448,22 +322,14 @@ int bio_init(uint32_t fclk_hz)
     BIO_SFR_CTRL = 0x0;
 
     /*
-     * Now run the memory init code on each core individually,
-     * just like the Rust HAL does. This tests the load/store
-     * paths through each core's memory port.
-     *
-     * The mem_init program:
-     *   sw x0, 0x20(x0)   - store zero at address 0x20
-     *   lw t0, 0x20(x0)   - load it back
-     *   li sp, 0x61200000  - set stack to SRAM
-     *   addi sp, sp, -4    - adjust
-     *   sw x0, 0(sp)       - store through stack pointer
-     *   lw t0, 0(sp)       - load back
-     *   ebreak             (trap: leaves the core parked, see the
-     *                        note at the top of this file)
-     *
-     * We inline the machine code directly rather than depending on
-     * an assembler, keeping this file self-contained.
+     * Run a short load and store test on each core
+     *   sw x0, 0x20(x0)
+     *   lw t0, 0x20(x0)
+     *   li sp, 0x61200000
+     *   addi sp, sp, -4
+     *   sw x0, 0(sp)
+     *   lw t0, 0(sp)
+     *   ebreak
      */
     static const uint32_t mem_init[] = {
         0x02002023,  /* sw x0, 0x20(x0) */
@@ -497,9 +363,7 @@ int bio_init(uint32_t fclk_hz)
             (void)BIO_SFR_RXF3;
         }
 
-        /* Wait for the trap, then stop the core. A trapped core is
-         * parked: the next start runs nothing stale. If it never traps,
-         * park it, which needs the core stopped. */
+        /* Wait for the trap, then stop the core */
         for (j = 0; j < BIO_INIT_POLLS && !bio_core_trapped(i); j++) {
         }
         ctrl_write(0x0);
@@ -551,11 +415,7 @@ int bio_load_code(uint32_t core, const uint8_t *code, uint32_t len)
     if (core >= 4 || len == 0 || len > BIO_IMEM_SIZE) return -1;
     volatile uint32_t *imem = bio_imem(core);
 
-    /* Park the core here, while its RAM still holds the program it was
-     * stopped in. This covers a core stopped by a plain SFR_CTRL write, and
-     * leaves it trapped on ebreak, so a start that does not read word 0
-     * first (bio_dma_init) is safe too. A running core is left alone; its
-     * RAM is not the host's. */
+    /* Park the core before its program is replaced */
     bio_park(1u << core, 1);
     uint32_t i;
     uint32_t full_words = len / 4;
@@ -660,19 +520,7 @@ void bio_set_divider(uint32_t core, uint16_t div_int, uint8_t div_frac)
     bio_clear_extclk(core);
 }
 
-/*
- * Internal: compute actual frequency from divider values.
- * freq = fclk / (div_int + div_frac / 256)
- *      = (fclk * 256) / (div_int * 256 + div_frac)
- *
- * We avoid 64-bit division (which pulls in __udivdi3 from libgcc)
- * by doing the multiply and divide in 32-bit steps. Since the divisor
- * is at most 65535*256+255 = 16,776,960 (~16M), and fclk is at most
- * 700M, we can split: fclk / divisor_int first, then handle the
- * fractional remainder.
- *
- * For integer-only dividers (div_frac == 0), this is just fclk / div_int.
- */
+/* fclk / (div_int + div_frac / 256) without a 64 bit divide */
 static uint32_t compute_freq(uint16_t div_int, uint8_t div_frac)
 {
     SEVS_ASSERT(s_fclk_hz > 0);
@@ -686,19 +534,7 @@ static uint32_t compute_freq(uint16_t div_int, uint8_t div_frac)
         return (s_fclk_hz + div_int / 2) / div_int;
     }
 
-    /* Fractional case: freq = (fclk * 256) / (div_int * 256 + div_frac)
-     * divisor fits in 24 bits (max ~16.7M), so we can do this with
-     * a manual long division to stay in 32-bit land.
-     *
-     * Split fclk * 256 into high and low parts:
-     *   fclk * 256 = (fclk >> 8) * 65536 + (fclk & 0xFF) * 256
-     * But simpler: since divisor <= 16,776,960 and fclk <= 700,000,000,
-     * fclk / divisor <= 700M / 1 = 700M which fits in 32 bits.
-     * So we just need to compute (fclk * 256) / divisor without overflow.
-     *
-     * fclk * 256 overflows 32 bits when fclk > 16.7M, which it always does.
-     * Use: result = fclk / divisor * 256 + (fclk % divisor) * 256 / divisor
-     */
+    /* Split the divide so it stays in 32 bits */
     uint32_t divisor = (uint32_t)div_int * 256 + (uint32_t)div_frac;
     uint32_t quotient = s_fclk_hz / divisor;
     uint32_t remainder = s_fclk_hz % divisor;
@@ -802,13 +638,7 @@ void bio_start_cores(uint32_t core_mask)
 
     core_mask &= 0xF;
 
-    /*
-     * Stop and park every running core first. The start write below has
-     * only the started cores' enable bits, so as before every other running
-     * core stops; and a running core being restarted is stopped too, so
-     * that it is trapped, not halfway through its program, when its reset
-     * comes.
-     */
+    /* Stop and park running cores first */
     uint32_t running = ctrl_enabled();
     if (running & ~core_mask) {
         bio_stop_cores(running & ~core_mask);
@@ -819,13 +649,7 @@ void bio_start_cores(uint32_t core_mask)
         bio_park(running & core_mask, 0);
     }
 
-    /*
-     * Every core here is now trapped, unless it was stopped by a plain
-     * SFR_CTRL write and not loaded since. A trapped core does nothing in
-     * the pclk between en_sync and its reset; then the reset takes it to
-     * pc 0 and clears its FIFO. Word 0 is read last so that the RAM output
-     * is word 0 even if the decoder holds x20 (see the note at the top).
-     */
+    /* Read word 0 last so the first fetch is right */
     uint32_t c;
     for (c = 0; c < 4; c++) {
         if (core_mask & (1u << c)) {
@@ -833,12 +657,7 @@ void bio_start_cores(uint32_t core_mask)
         }
     }
 
-    /*
-     * EN + RESTART + CLKDIV_RESTART for each core. The restart bits read
-     * back as 0 (only EN is readable), so instead of polling them the
-     * write is followed by six pclk of APB transfers, after which the reset
-     * is over and the FIFO takes pushes again.
-     */
+    /* Enable, restart and reset the divider, then wait for it to land */
     ctrl_write(core_mask | (core_mask << 4) | (core_mask << 8));
 }
 
@@ -853,8 +672,7 @@ void bio_stop_cores(uint32_t core_mask)
 
     ctrl_write(ctrl_enabled() & ~core_mask);
 
-    /* Leave them trapped so the next start runs nothing stale. The FIFO
-     * with each core's number keeps its words. */
+    /* Park them so the next start is clean */
     bio_park(core_mask, 1);
 }
 
@@ -865,15 +683,7 @@ void bio_stop_all(void)
     ctrl_write(0x0);
     bio_park(0xFu, 1);
 }
-/*
- * Internal: set the alternate function for a specific port/pin.
- * Each CRAFSEL register holds 2 bits per pin for 8 pins (16 bits used).
- *
- * Port B pins 0-7  = IOX_CRAFSEL_BL
- * Port B pins 8-15 = IOX_CRAFSEL_BH
- * Port C pins 0-7  = IOX_CRAFSEL_CL
- * Port C pins 8-15 = IOX_CRAFSEL_CH
- */
+/* Set a pin's alternate function, 2 bits per pin, 8 pins per register */
 static void set_pin_af(uint32_t bio_pin, uint32_t func)
 {
     SEVS_ASSERT(bio_pin < 32);

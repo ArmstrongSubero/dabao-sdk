@@ -40,12 +40,23 @@ uint64_t millis(void)
     return ((uint64_t)hi_b << 32) | (uint64_t)lo;
 }
 
+/*
+ * RTOS hook, a kernel port blocks the task here instead of spinning.
+ * Returns non zero when it did the wait.
+ */
+__attribute__((weak)) int bao_rtos_delay_ms(uint32_t ms)
+{
+    (void)ms;
+    return 0;
+}
+
 /** @brief Delay ms.
  *  @param[in] ms Delay duration in milliseconds.
  *  @req REQ-DABAO-DELAY-0002 */
 void delay_ms(uint32_t ms)
 {
     if (!s_ticktimer_initialized) ticktimer_init();
+    if (bao_rtos_delay_ms(ms) != 0) return;
     uint64_t start = millis();
     while ((millis() - start) < ms) {}
 }
@@ -69,19 +80,13 @@ static uint64_t read_cycles(void)
 /* Cycle counter rate, measured once against the tick timer. */
 static uint32_t s_cycles_per_us = 0;
 
-/* Fallback if the measurement looks wrong: the counter runs at the CPU
- * clock, which is aclk. */
+/* Used if the measurement looks wrong */
 #define CYCLES_PER_US_DEFAULT  (ACLK_HZ / 1000000UL)
 #define CYCLES_PER_US_MIN      10UL
 #define CYCLES_PER_US_MAX      2000UL
 #define CALIBRATE_TICKS        4U
 
-/* The old delay_us was a counted nop loop calibrated by guesswork for one
- * assumed clock and one assumed cycles per iteration, and it ran about
- * twice as long as asked. The cycle counter is exact but its rate depends
- * on the CPU clock, which the boot chain may change, so the rate is
- * measured against the millisecond tick timer (hardware verified) the
- * first time it is needed. Cost: about CALIBRATE_TICKS + 1 ms, once. */
+/* Measure the cycle counter against the millisecond tick, once */
 uint32_t cycles_per_us(void)
 {
     if (s_cycles_per_us != 0) {

@@ -1,11 +1,8 @@
 /*
- * pke_ecc.c: elliptic curve operations on the PKE
+ * pke_ecc.c
+ * P-256, secp256k1, P-384, X25519 and Ed25519 point operations
  *
- * Checks P-256, secp256k1, P-384, X25519 (RFC 7748) and Ed25519 point
- * operations against known answers, printing PASS or FAIL with the time
- * taken.
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB serial RX
  */
 

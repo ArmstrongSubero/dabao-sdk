@@ -2,13 +2,9 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * SCE (Secure Crypto Engine) register definitions.
- * Covers AES, SHA/Hash, TRNG, PKE, ALU and the SCE internal DMA channel.
- *
- * The PKE, ALU and SDMA definitions follow the CrossBar Daric SDK
- * (drivers/Inc/sce/auth.h, Apache 2.0). The Baochip-1x carries the same
- * SCE, and the AES, HASH, TRNG and control blocks at these offsets have
- * been run on Dabao hardware; PKE and ALU have not yet.
+ * SCE register definitions, AES, hash, TRNG, PKE, ALU and SDMA
+ * PKE, ALU and SDMA follow the CrossBar Daric SDK
+ * (drivers/Inc/sce/auth.h, Apache 2.0).
  */
 
 #ifndef _HARDWARE_REGS_SCE_H
@@ -73,8 +69,7 @@
 #define HASH_MSG_BUF        ((volatile uint32_t *)(SCE_BASE + 0x0400))
 #define HASH_OUT_BUF        ((volatile uint32_t *)(SCE_BASE + 0x0600))
 #define HASH_KEY_BUF        ((volatile uint32_t *)(SCE_BASE + 0x0100))
-/* segment pointers 0 to 7: LKEY, KEY, SKEY, SCRT, MSG, HOUT, SOB and the
- * write pointer every write back uses (combohasha.sv 223, 740) */
+/* segments 0 to 7 are LKEY, KEY, SKEY, SCRT, MSG, HOUT, SOB and write back */
 #define HASH_SEGPTR(n)      REG32(SCE_HASH_BASE + 0x20 + 4u * (n))
 /* OPT2 bits (combohasha.sv 218) */
 #define HASH_OPT2_IFSTART   (1u << 2)   /* first block starts from the H words */
@@ -102,8 +97,7 @@
 #define TRNG_CHAIN1         REG32(SCE_TRNG_BASE + 0x44)
 #define RNG_BUF_B           ((volatile uint32_t *)(SCE_BASE + 0x2300))
 
-/* SCE internal DMA channel (ICH): copies between SCE RAM segments only,
- * it has no path to the system bus. */
+/* SCE internal DMA, inside the SCE RAM only */
 #define SDMA_START          REG32(SCE_SDMA_BASE + 0x00)
 #define SDMA_ICH_OPT        REG32(SCE_SDMA_BASE + 0x50)
 #define SDMA_ICH_SEGID      REG32(SCE_SDMA_BASE + 0x54)
@@ -161,8 +155,7 @@
 #define PKE_MIMMCR_4MUL     0x103u
 #define PKE_MIMMCR_1MUL     0x100u
 
-/* PKE segments in SCE RAM. PCON and PKB share 0x0800, PIB and PSIB
- * together make the 2 KB input area. */
+/* PKE segments, PCON and PKB share 0x0800 */
 #define PKE_SEG_PCON        ((volatile uint32_t *)(SCE_BASE + 0x0800))
 #define PKE_SEG_PKB         ((volatile uint32_t *)(SCE_BASE + 0x0800))
 #define PKE_SEG_PIB         ((volatile uint32_t *)(SCE_BASE + 0x0C00))

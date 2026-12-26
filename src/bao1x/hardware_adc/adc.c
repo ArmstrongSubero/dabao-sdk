@@ -46,11 +46,7 @@
 
 static uint32_t s_adc_rx_buf __attribute__((section(".dma_buffers")));
 
-/*
- * ADC clock divider. The ADC clock is perclk / (2 * (CLKFD + 1)) and must
- * stay between 0.2 and 1.6 MHz. This aims for 1 MHz or just under: on the
- * Dabao's 99.8 MHz peripheral clock it gives CLKFD 49, about 998 kHz.
- */
+/* ADC clock is perclk / (2 * (CLKFD + 1)), 0.2 to 1.6 MHz, aim for 1 MHz */
 #define ADC_CLOCK_TARGET_X2_HZ  2000000u
 
 static uint32_t adc_clkfd(void)
@@ -82,13 +78,7 @@ void adc_init(void)
     gpio_set_dir(GPIO_PORT_C, 9, false);
     gpio_disable_pulls(GPIO_PORT_C, 9);
 
-    /*
-     * The ADC0 input is pad PA4, which shares the Dabao's ADC pin with
-     * PC9. Every pad leaves reset with its pull-up on, and PA4's fed
-     * about 0.14 mA into whatever drove the pin: a 10k and 1k divider
-     * measured 0.43 V with it on and 0.30 V, the calculated value, with
-     * it off.
-     */
+    /* PA4 shares the ADC pin. Its pull up skews the reading, so turn it off. */
     gpio_set_dir(GPIO_PORT_A, 4, false);
     gpio_disable_pulls(GPIO_PORT_A, 4);
     memory_fence();

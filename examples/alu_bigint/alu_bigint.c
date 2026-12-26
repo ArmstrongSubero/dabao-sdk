@@ -1,12 +1,8 @@
 /*
- * alu_bigint.c: big integer and modular arithmetic on the ALU
+ * alu_bigint.c
+ * 1024 bit modular math, inverse, gcd and divide against known answers
  *
- * Checks 1024 bit modular add, subtract, multiply and exponentiation,
- * 256 bit inverse, 512 bit gcd and ALU divide, add and subtract against
- * known answers, printing PASS or FAIL with the time taken. Divisions run
- * on the SCE ALU and multiplications on the CPU.
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB serial RX
  */
 

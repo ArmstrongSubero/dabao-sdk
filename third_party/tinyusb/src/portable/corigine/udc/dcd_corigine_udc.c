@@ -1524,6 +1524,65 @@ void dcd_edpt_clear_stall(uint8_t rhport, uint8_t ep_addr) {
         return;
     }
     (void)udc_issue_command(UDC_CMD_CLEAR_HALT, 1u << pei, 0);
+    /* Fix by Armstrong Subero, 2026. CLEAR_HALT leaves the endpoint stopped,
+     * so set the dequeue pointer and ring the doorbell, as ep_unhalt does
+     * in the Xous driver. */
+    if (pei >= 2u && udc_state.ep_enq[pei] != NULL) {
+        udc_epcx_t *epcx_array = (udc_epcx_t *)((uintptr_t)udc_dma_region + UDC_EPCX_OFFSET_IN_BUF);
+        udc_epcx_t *epcx = &epcx_array[pei - 2u];
+        epcx->dw2 = ((uint32_t)(uintptr_t)udc_state.ep_enq[pei] & UDC_EPCX_DW2_DEQ_PTR_LO_MASK)
+            | (udc_state.ep_pcs[pei] ? UDC_EPCX_DW2_DCS : 0u);
+        epcx->dw3 = 0;
+        memory_fence();
+        (void)udc_issue_command(UDC_CMD_SET_TR_DQ_PTR, 1u << pei, 0);
+        uint32_t start = tusb_time_millis_api();
+        while ((udc_dev_read(UDC_EPRUNNING_OFFSET) & (1u << pei)) == 0) {
+            if ((tusb_time_millis_api() - start) > 50u) {
+                break;
+            }
+        }
+        udc_doorbell((uint8_t)pei);
+    }
+}
+
+/* Added by Armstrong Subero, 2026. Stall the current control transfer with
+ * a STATUS_STAGE TRB. SET_HALT on EP0 left Windows waiting 5 s. */
+void dcd_corigine_ep0_stall(uint8_t rhport, uint8_t status_dir_out) {
+    (void)rhport;
+    udc_trb_t *trb = udc_state.ep0_enq;
+    trb->dw0 = 0;
+    trb->dw1 = 0;
+    trb->dw2 = 0;
+    uint32_t dw3 = 0;
+    if (udc_state.ep0_pcs) {
+        dw3 |= UDC_TRB_DW3_CYCLE_BIT;
+    }
+    dw3 |= UDC_TRB_DW3_IOC;
+    dw3 |= ((uint32_t)UDC_TRB_STATUS_STAGE << UDC_TRB_DW3_TYPE_SHIFT) & UDC_TRB_DW3_TYPE_MASK;
+    if (status_dir_out) {
+        dw3 |= UDC_TRB_DW3_DIR;
+    }
+    dw3 |= ((uint32_t)udc_state.setup_tag << UDC_TRB_DW3_SETUP_TAG_SHIFT) & UDC_TRB_DW3_SETUP_TAG_MASK;
+    dw3 |= UDC_TRB_DW3_STATUS_STAGE_STALL;
+    trb->dw3 = dw3;
+    memory_fence();
+    udc_ep0_advance_enq();
+    udc_doorbell(UDC_PEI(0, UDC_DIR_IN));
+}
+
+/* Added by Armstrong Subero, 2026. Endpoint state for debugging. */
+void dcd_corigine_ep_debug(uint8_t ep_addr, uint32_t *running, uint32_t *dw2, uint32_t *enq) {
+    uint8_t ep_num = ep_addr & 0x0Fu;
+    uint8_t usb_dir = (ep_addr & 0x80u) ? UDC_DIR_IN : UDC_DIR_OUT;
+    uint32_t pei = UDC_PEI(ep_num, usb_dir);
+    *running = udc_dev_read(UDC_EPRUNNING_OFFSET);
+    *dw2 = 0;
+    *enq = 0;
+    if (pei >= 2u && pei < UDC_PEI_COUNT) {
+        udc_epcx_t *epcx_array = (udc_epcx_t *)((uintptr_t)udc_dma_region + UDC_EPCX_OFFSET_IN_BUF);
+        *dw2 = epcx_array[pei - 2u].dw2;
+        *enq = (uint32_t)(uintptr_t)udc_state.ep_enq[pei] | udc_state.ep_pcs[pei];
+    }
 }
 
 #endif // CFG_TUD_ENABLED && TUP_USBIP_CORIGINE_UDC

@@ -2,12 +2,9 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * RTC (Real-Time Clock) API for the Baochip-1x.
- * ARM PL031 32-bit counter in the always-on domain, counting rising edges
- * of clk1hz. clk1hz is the internal RC oscillator clk32k divided by
- * 2 * (CLK1HZ_FD + 1) (ao_sysctrl.sv). The Dabao has no 32 kHz crystal and
- * clk32k measures about 24 kHz, so the count only runs at 1 Hz after the
- * divider is calibrated against the TickTimer.
+ * RTC driver for the Baochip-1x, 32 bit seconds counter
+ * The Dabao has no 32 kHz crystal, so calibrate the divider against the
+ * TickTimer to get 1 Hz.
  */
 
 #ifndef _HARDWARE_RTC_H
@@ -23,9 +20,8 @@ extern "C" {
 void rtc_init(void);
 
 /*
- * Set the RTC divider directly. 14-bit field; higher bits are masked off.
- * Tick rate is clk32k / (2 * (div + 1)). div = 0 measures about 0.7 of
- * that formula on the board, so do not calibrate from it.
+ * Set the divider, 14 bits. Tick rate is clk32k / (2 * (div + 1)).
+ * Do not calibrate from div 0.
  */
 void rtc_set_divider(uint32_t div);
 
@@ -50,8 +46,7 @@ bool rtc_alarm_fired(void);
 /* Clear the alarm flag. */
 void rtc_clear_alarm(void);
 
-/* Let the alarm raise the RTC interrupt line, which is what wakes the
- * chip from power down. The setting lasts until power on or RESET. */
+/* Let the alarm wake the chip from power down */
 void rtc_alarm_wake(bool enable);
 
 #ifdef __cplusplus

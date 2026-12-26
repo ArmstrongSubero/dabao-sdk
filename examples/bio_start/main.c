@@ -1,38 +1,9 @@
 /*
- * main.c: BIO core start test for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Checks that a core started with bio_start_cores runs nothing before pc 0
- * of the program loaded into it, whatever it was doing when it stopped.
- *
- * The witness program pushes 0 to 7 into FIFO3 (one push per word, then a
- * jump to self). FIFO3 is not core 0's, so a start does not clear it. If
- * the core ran on from its old state before its reset (bio_bdma.sv 447 to
- * 449 against 1842 to 1849: the enable lands a pclk before the restart),
- * it would execute some witness word at its old pc and push an extra value,
- * so FIFO3 would not read exactly 0 to 7.
- *
- * Core 0 is stopped in each of these states before the witness starts:
- *   after bio_init (its mem_init program)
- *   the witness itself, restarted without loading it again
- *   waiting for a quantum with x20 in rs1 and a divider of 600, far longer
- *     than the two pclk of a reset; this is
- *     the one stall that resetn does not lift (bio_bdma.sv 2199)
- *   a loop reading x20 at full speed that never goes back to word 0; a
- *     reset while the decoder holds x20 takes the stale RAM output as the
- *     first instruction (bio_bdma.sv 1835 to 1839)
- *   a loop with one x20 read and three other instructions, stopped by a
- *     plain SFR_CTRL write at sixteen different times and then parked by
- *     bio_stop_cores; when the reset lands while the decoder holds x20 the
- *     first park attempt runs a stale word and goes on in the loop, so the
- *     second attempt (every RAM word ebreak) is needed; in the emulator one
- *     of the sixteen does that. The test checks the RAM is the same after.
- *   stalled reading an empty FIFO1
- *   stalled pushing into a full FIFO0 (the stop keeps FIFO0's nine words)
- *   stopped by a plain SFR_CTRL write, then loaded with bio_load_code_words
- *   stopped because bio_start_cores started core 1 alone
+ * BIO core start test
+ * A started core must run from pc 0 whatever it was doing before
  */
 
 #include "bao.h"

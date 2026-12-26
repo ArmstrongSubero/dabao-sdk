@@ -1,48 +1,9 @@
 /*
- * main.c: ECDSA with the RFC 6979 nonce on P-256, P-384 and secp256k1 for
- * baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Drives the SDK's hardware_sign module (ecdsa.c), which runs the points
- * on the PKE, the arithmetic mod n and mod p on the PKE's modular
- * functions and the hashes and the HMAC DRBG on the SCE hash engine.
- *
- * Test vectors:
- *   RFC 6979, "Deterministic Usage of the Digital Signature Algorithm
- *   (DSA) and Elliptic Curve Digital Signature Algorithm (ECDSA)",
- *   appendix A.2.5 (P-256) and A.2.6 (P-384): the private key, the public
- *   key and r and s for the messages "sample" and "test" with SHA-256 and
- *   SHA-512.
- *   secp256k1, which RFC 6979 does not cover: the private key and public
- *   key of the Bitcoin wiki page "Technical background of version 1
- *   Bitcoin addresses" (step 0 and 1), and the RFC 6979 signature of
- *   "Satoshi Nakamoto" with private key 1 and SHA-256 that the
- *   python-ecdsa and trezor-crypto test suites carry, r =
- *   934b1ea1..., s = 2442ce9d... in the low s form Bitcoin uses. Plain
- *   RFC 6979 gives s = n minus that, which is what is checked.
- * tests/sign_ref.py checks every value here from the RFCs on the host.
- *
- * The edge cases are made from the curve itself: with Q = G (private key
- * 1), a hash of 1 and r = n minus 1, s = 1 gives u1 G + u2 Q at infinity;
- * a hash, r and s all equal to x(2G) give u1 = u2 = 1 and a valid
- * signature whose verify has to double a point.
- *
- * Checks, each line ending in PASS or FAIL:
- *   public keys from the private keys;
- *   every vector signed with the exact r and s, verified, and rejected
- *   with one bit flipped in the message, in r and in s;
- *   the published secp256k1 signature verified as given;
- *   the public key of n minus 1 equal to minus G on each curve, where the
- *   PKE ladder meets the point at infinity on its last step, and a
- *   verify with u2 = n minus 1;
- *   r or s of 0 or n, public keys off the curve, at infinity or with x
- *   not below p, the sum at infinity, the doubling case, a zero hash;
- *   private keys of 0 and n, bad arguments;
- *   no copy of the private key or the nonce left on the stack below the
- *   caller after a signature.
- * The time a sign and a verify take on each curve is printed with millis().
+ * ECDSA on P-256, P-384 and secp256k1 against RFC 6979
+ * Also checks bad keys, bad signatures and that the key is off the stack.
  */
 
 #include "bao.h"
@@ -113,9 +74,7 @@ static void sub_be(uint8_t *out, const uint8_t *a, const uint8_t *b, uint32_t n)
     }
 }
 
-/* True when the n byte pattern appears anywhere in the 4 KB of stack
- * below this function's frame, where the frames of the call just made
- * were. */
+/* Search the 4 KB of stack below this frame for a pattern */
 static bool __attribute__((noinline)) stack_has(const uint8_t *pat, uint32_t n)
 {
     const uint8_t *top = (const uint8_t *)__builtin_frame_address(0);
@@ -130,8 +89,7 @@ static bool __attribute__((noinline)) stack_has(const uint8_t *pat, uint32_t n)
     return false;
 }
 
-/* The pattern as the drivers hold numbers: 32 bit words, least
- * significant first (only the first 16 bytes are searched) */
+/* Same number as 32 bit words, least significant first */
 static void be_to_le_words(uint8_t *out, const uint8_t *be, uint32_t n)
 {
     for (uint32_t i = 0; i < n; i++)
@@ -453,8 +411,7 @@ int main(void)
     mini_printf("private key 0 and n: %d %d %d", a, b, c);
     result(a == SIGN_ERR_KEY && b == SIGN_ERR_KEY && c == SIGN_ERR_KEY);
 
-    /* (n minus 1) G = minus G: the PKE ladder's other point reaches nG on
-     * its last step. x must equal Gx and y + Gy must equal p. */
+    /* (n - 1) G is minus G, x must equal Gx and y + Gy must equal p */
     {
         static const pke_curve_t cv[3] = { PKE_SECP256R1, PKE_SECP256K1, PKE_SECP384R1 };
         static const char *const ns[3] = { P256_N, K256_N, P384_N };
@@ -508,9 +465,7 @@ int main(void)
     timing(PKE_SECP256K1, K256_X, K256_U);
     timing(PKE_SECP384R1, P384_X, P384_U);
 
-    /* Last: the A.2.5 signature of "sample", then look for the key and the
-     * nonce below this frame. The SCE RAM is left cleared for the host to
-     * check. */
+    /* Sign once more, then look for the key and nonce on the stack */
     rc = ecdsa_sign(PKE_SECP256R1, x, SIGN_SHA256, (const uint8_t *)"sample", 6, sig);
     a = 0;
     unhex(P256_K_SAMPLE, t);

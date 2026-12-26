@@ -1,8 +1,8 @@
 /*
- * main.c: BIO external clock test for baoemu, core 1 clocked by core 0 on BIO pin 2
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * BIO external clock test, core 1 clocked by core 0 on BIO pin 2
  */
 
 #include "bao.h"

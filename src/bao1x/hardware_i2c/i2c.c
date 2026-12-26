@@ -31,15 +31,10 @@ static const uint32_t i2c_cg[] = {
     UDMA_CG_I2C3,
 };
 
-/* I2C-specific register offsets (beyond standard UDMA) */
+/* I2C-specific register offset (beyond standard UDMA) */
 #define I2C_STATUS_OFFSET  0x30
-#define I2C_SETUP_OFFSET   0x34
 
-/*
- * NOTE: i2c_divider and the three DMA buffers above are shared across
- * all four instances. Only one I2C instance may be in use at a time.
- * The Dabao board exposes I2C0 only, so this is not a limitation there.
- */
+/* Shared by all four instances, so use one I2C instance at a time */
 static uint32_t i2c_divider;
 static uint32_t i2c_speed_hz = 100000;
 
@@ -48,15 +43,7 @@ static inline volatile uint32_t *i2c_reg(uint inst, uint offset)
     return (volatile uint32_t *)(i2c_base[inst] + offset);
 }
 
-/*
- * Transfer timeout.
- *
- * A fixed poll count cannot cover every transfer: 4096 bytes at 100 kHz
- * is on the bus for about 370 ms, far longer than a short register read.
- * The wait is therefore timed against the millisecond tick. Each byte is
- * nine bit times, and the allowance is twice the time the payload needs
- * plus a fixed margin for the address phases and the stop.
- */
+/* Timeout scales with length and speed, nine bit times per byte doubled */
 #define I2C_TIMEOUT_MARGIN_MS  20u
 
 static uint32_t i2c_timeout_ms(uint32_t bytes)
@@ -66,26 +53,9 @@ static uint32_t i2c_timeout_ms(uint32_t bytes)
 }
 
 /*
- * NACK and end of transaction detection.
- *
- * A NACK does not stall the DMA channels. The RD_NACK command still
- * clocks out eight bits, reads 0xFF off the pulled-up bus, and every
- * channel goes idle normally, so a timeout cannot detect it. The
- * status lives in IRQ array 12 instead.
- *
- * The command channel going idle does not mean the bus is finished
- * either. The commands pass through a two entry FIFO and a four entry
- * clock crossing FIFO (udma_i2c_top.sv), so a short list such as
- * START, address, STOP is swallowed whole before START reaches the
- * pins. The end of a transaction is taken from the bus itself: the
- * controller raises its err event when it sees the bus go busy
- * (udma_i2c_control.sv, err_o = busy rise or arbitration lost), and
- * bit 0 of STATUS stays set until the STOP condition.
- *
- * udma_sub.sv places the four nack events at bits 8 to 11 of this
- * array and the four err events at bits 12 to 15. Measured on real
- * hardware for I2C0: a failed read sets bit 8, and every transaction
- * sets bit 12.
+ * A NACK does not stop the DMA, so read it from IRQ array 12.
+ * The DMA also goes idle before the bus is done, so wait for STATUS busy.
+ * Bits 8 to 11 are NACK and bits 12 to 15 are bus busy, one per instance.
  */
 #define I2C_IRQ_ARRAY_BASE   0xE0008000UL
 #define I2C_IRQ_EV_PENDING   (*(volatile uint32_t *)(I2C_IRQ_ARRAY_BASE + 0x10))
@@ -114,11 +84,7 @@ static inline bool i2c_nack_seen(uint inst)
     return (I2C_IRQ_EV_PENDING & I2C_NACK_BIT(inst)) != 0;
 }
 
-/*
- * Wait for a DMA channel to go idle. Returns true on success, false if
- * the channel was still busy after timeout_ms. A stuck channel usually
- * means the bus is held low or the slave is stretching the clock.
- */
+/* Wait for a channel to go idle. Returns false on a timeout. */
 static bool i2c_wait_idle_for(uint inst, uint offset, uint32_t timeout_ms)
 {
     uint64_t start = millis();
@@ -153,16 +119,45 @@ static bool i2c_wait_bus_done(uint inst, uint32_t timeout_ms)
     return i2c_bus_done(inst);
 }
 
-/* Pulse the controller's soft reset. Clears a busy flag left set by a
- * glitch that looked like START with no STOP after it. */
-static void i2c_soft_reset(uint inst)
+/*
+ * Fix for a stuck bus. The SETUP reset is not wired up in the chip, so use
+ * the UDMA reset register.
+ */
+static void i2c_reset(uint inst)
 {
-    *i2c_reg(inst, I2C_SETUP_OFFSET) = 0x01;
+    *i2c_reg(inst, UDMA_CMD_CFG_OFFSET) = UDMA_CFG_CLR;
+    *i2c_reg(inst, UDMA_TX_CFG_OFFSET)  = UDMA_CFG_CLR;
+    *i2c_reg(inst, UDMA_RX_CFG_OFFSET)  = UDMA_CFG_CLR;
+    memory_fence();
+
+    REG32(UDMA_CTRL_BASE + UDMA_CTRL_RST_OFFSET) |= i2c_cg[inst];
     memory_fence();
     for (volatile int d = 0; d < 100; d++)
         __asm__ volatile ("nop");
-    *i2c_reg(inst, I2C_SETUP_OFFSET) = 0x00;
+    REG32(UDMA_CTRL_BASE + UDMA_CTRL_RST_OFFSET) &= ~i2c_cg[inst];
     memory_fence();
+}
+
+/* Reset after a transfer that never finished, so the next one can run. */
+static int i2c_timed_out(uint inst)
+{
+    i2c_reset(inst);
+    return I2C_ERR_TIMEOUT;
+}
+
+/*
+ * Fix for lengths that are a multiple of 256. The chip skips those, so
+ * send n - 1 and then one more.
+ */
+static uint32_t i2c_put_repeat(uint32_t idx, uint32_t cmd, uint32_t n)
+{
+    bool split = (n & 0xFFu) == 0;
+
+    i2c_cmd_buf[idx++] = I2C_CMD_REPEAT(split ? n - 1u : n);
+    i2c_cmd_buf[idx++] = cmd;
+    if (split)
+        i2c_cmd_buf[idx++] = cmd;
+    return idx;
 }
 
 /* Wait for a bus left busy by an earlier transfer, then arm the flags. */
@@ -172,7 +167,7 @@ static void i2c_bus_claim(uint inst)
     uint64_t start = millis();
     while (*i2c_reg(inst, I2C_STATUS_OFFSET) & I2C_STATUS_BUSY) {
         if ((millis() - start) >= timeout_ms) {
-            i2c_soft_reset(inst);
+            i2c_reset(inst);
             break;
         }
     }
@@ -206,13 +201,9 @@ void i2c_init(uint instance, uint32_t speed_hz)
         gpio_pull_up(GPIO_PORT_B, 12);
     }
 
-    /* Let the IRQ array latch NACK and error events for polling.
-     * This does not raise a CPU interrupt unless MIM bit 12 is also
-     * enabled via irq_enable(IRQ_I2C_ERR). */
+    /* Latch NACK and error events for polling, without a CPU interrupt */
     I2C_IRQ_EV_ENABLE |= 0xF00u;
 
-    /* Reset the I2C peripheral */
-    i2c_soft_reset(instance);
     i2c_async_active[instance] = false;
 }
 
@@ -238,15 +229,14 @@ int i2c_write_blocking(uint instance, uint8_t addr,
     i2c_cmd_buf[idx++] = I2C_CMD_WRB((addr << 1) & 0xFE);
 
     if (len > 0) {
-        i2c_cmd_buf[idx++] = I2C_CMD_REPEAT(len);
-        i2c_cmd_buf[idx++] = I2C_CMD_WR;
+        idx = i2c_put_repeat(idx, I2C_CMD_WR, len);
     }
 
     i2c_cmd_buf[idx++] = I2C_CMD_STOP;
     memory_fence();
 
-    if (!i2c_wait_idle(instance, UDMA_TX_CFG_OFFSET)) return I2C_ERR_TIMEOUT;
-    if (!i2c_wait_idle(instance, UDMA_CMD_CFG_OFFSET)) return I2C_ERR_TIMEOUT;
+    if (!i2c_wait_idle(instance, UDMA_TX_CFG_OFFSET)) return i2c_timed_out(instance);
+    if (!i2c_wait_idle(instance, UDMA_CMD_CFG_OFFSET)) return i2c_timed_out(instance);
     i2c_bus_claim(instance);
 
     if (len > 0) {
@@ -261,10 +251,10 @@ int i2c_write_blocking(uint instance, uint8_t addr,
     memory_fence();
 
     uint32_t timeout_ms = i2c_timeout_ms(len);
-    if (!i2c_wait_idle_for(instance, UDMA_CMD_CFG_OFFSET, timeout_ms)) return I2C_ERR_TIMEOUT;
+    if (!i2c_wait_idle_for(instance, UDMA_CMD_CFG_OFFSET, timeout_ms)) return i2c_timed_out(instance);
     if (len > 0)
-        if (!i2c_wait_idle_for(instance, UDMA_TX_CFG_OFFSET, timeout_ms)) return I2C_ERR_TIMEOUT;
-    if (!i2c_wait_bus_done(instance, timeout_ms)) return I2C_ERR_TIMEOUT;
+        if (!i2c_wait_idle_for(instance, UDMA_TX_CFG_OFFSET, timeout_ms)) return i2c_timed_out(instance);
+    if (!i2c_wait_bus_done(instance, timeout_ms)) return i2c_timed_out(instance);
 
     if (i2c_nack_seen(instance)) {
         i2c_nack_clear(instance);
@@ -296,15 +286,14 @@ int i2c_read_blocking(uint instance, uint8_t addr,
     i2c_cmd_buf[idx++] = I2C_CMD_WRB((addr << 1) | 0x01);
 
     if (len > 1) {
-        i2c_cmd_buf[idx++] = I2C_CMD_REPEAT(len - 1);
-        i2c_cmd_buf[idx++] = I2C_CMD_RDACK;
+        idx = i2c_put_repeat(idx, I2C_CMD_RDACK, len - 1);
     }
     i2c_cmd_buf[idx++] = I2C_CMD_RDNACK;
     i2c_cmd_buf[idx++] = I2C_CMD_STOP;
     memory_fence();
 
-    if (!i2c_wait_idle(instance, UDMA_RX_CFG_OFFSET)) return I2C_ERR_TIMEOUT;
-    if (!i2c_wait_idle(instance, UDMA_CMD_CFG_OFFSET)) return I2C_ERR_TIMEOUT;
+    if (!i2c_wait_idle(instance, UDMA_RX_CFG_OFFSET)) return i2c_timed_out(instance);
+    if (!i2c_wait_idle(instance, UDMA_CMD_CFG_OFFSET)) return i2c_timed_out(instance);
     i2c_bus_claim(instance);
 
     *i2c_reg(instance, UDMA_RX_SADDR_OFFSET) = (uint32_t)(uintptr_t)i2c_rx_buf;
@@ -317,9 +306,9 @@ int i2c_read_blocking(uint instance, uint8_t addr,
     memory_fence();
 
     uint32_t timeout_ms = i2c_timeout_ms(len);
-    if (!i2c_wait_idle_for(instance, UDMA_CMD_CFG_OFFSET, timeout_ms)) return I2C_ERR_TIMEOUT;
-    if (!i2c_wait_idle_for(instance, UDMA_RX_CFG_OFFSET, timeout_ms)) return I2C_ERR_TIMEOUT;
-    if (!i2c_wait_bus_done(instance, timeout_ms)) return I2C_ERR_TIMEOUT;
+    if (!i2c_wait_idle_for(instance, UDMA_CMD_CFG_OFFSET, timeout_ms)) return i2c_timed_out(instance);
+    if (!i2c_wait_idle_for(instance, UDMA_RX_CFG_OFFSET, timeout_ms)) return i2c_timed_out(instance);
+    if (!i2c_wait_bus_done(instance, timeout_ms)) return i2c_timed_out(instance);
 
     memory_fence();
     for (uint32_t i = 0; i < len; i++)
@@ -362,24 +351,22 @@ int i2c_write_read_blocking(uint instance, uint8_t addr,
     i2c_cmd_buf[idx++] = I2C_CMD_START;
     i2c_cmd_buf[idx++] = I2C_CMD_WRB((addr << 1) & 0xFE);
     if (src_len > 0) {
-        i2c_cmd_buf[idx++] = I2C_CMD_REPEAT(src_len);
-        i2c_cmd_buf[idx++] = I2C_CMD_WR;
+        idx = i2c_put_repeat(idx, I2C_CMD_WR, src_len);
     }
 
     /* Repeated start + read phase */
     i2c_cmd_buf[idx++] = I2C_CMD_START;
     i2c_cmd_buf[idx++] = I2C_CMD_WRB((addr << 1) | 0x01);
     if (dst_len > 1) {
-        i2c_cmd_buf[idx++] = I2C_CMD_REPEAT(dst_len - 1);
-        i2c_cmd_buf[idx++] = I2C_CMD_RDACK;
+        idx = i2c_put_repeat(idx, I2C_CMD_RDACK, dst_len - 1);
     }
     i2c_cmd_buf[idx++] = I2C_CMD_RDNACK;
     i2c_cmd_buf[idx++] = I2C_CMD_STOP;
     memory_fence();
 
-    if (!i2c_wait_idle(instance, UDMA_TX_CFG_OFFSET)) return I2C_ERR_TIMEOUT;
-    if (!i2c_wait_idle(instance, UDMA_RX_CFG_OFFSET)) return I2C_ERR_TIMEOUT;
-    if (!i2c_wait_idle(instance, UDMA_CMD_CFG_OFFSET)) return I2C_ERR_TIMEOUT;
+    if (!i2c_wait_idle(instance, UDMA_TX_CFG_OFFSET)) return i2c_timed_out(instance);
+    if (!i2c_wait_idle(instance, UDMA_RX_CFG_OFFSET)) return i2c_timed_out(instance);
+    if (!i2c_wait_idle(instance, UDMA_CMD_CFG_OFFSET)) return i2c_timed_out(instance);
     i2c_bus_claim(instance);
 
     /* Enqueue RX */
@@ -401,11 +388,11 @@ int i2c_write_read_blocking(uint instance, uint8_t addr,
     memory_fence();
 
     uint32_t timeout_ms = i2c_timeout_ms(src_len + dst_len);
-    if (!i2c_wait_idle_for(instance, UDMA_CMD_CFG_OFFSET, timeout_ms)) return I2C_ERR_TIMEOUT;
+    if (!i2c_wait_idle_for(instance, UDMA_CMD_CFG_OFFSET, timeout_ms)) return i2c_timed_out(instance);
     if (src_len > 0)
-        if (!i2c_wait_idle_for(instance, UDMA_TX_CFG_OFFSET, timeout_ms)) return I2C_ERR_TIMEOUT;
-    if (!i2c_wait_idle_for(instance, UDMA_RX_CFG_OFFSET, timeout_ms)) return I2C_ERR_TIMEOUT;
-    if (!i2c_wait_bus_done(instance, timeout_ms)) return I2C_ERR_TIMEOUT;
+        if (!i2c_wait_idle_for(instance, UDMA_TX_CFG_OFFSET, timeout_ms)) return i2c_timed_out(instance);
+    if (!i2c_wait_idle_for(instance, UDMA_RX_CFG_OFFSET, timeout_ms)) return i2c_timed_out(instance);
+    if (!i2c_wait_bus_done(instance, timeout_ms)) return i2c_timed_out(instance);
 
     memory_fence();
     for (uint32_t i = 0; i < dst_len; i++)
@@ -446,8 +433,7 @@ void i2c_write_read_async(uint instance, uint8_t addr,
     i2c_cmd_buf[idx++] = I2C_CMD_START;
     i2c_cmd_buf[idx++] = I2C_CMD_WRB((addr << 1) & 0xFE);
     if (src_len > 0) {
-        i2c_cmd_buf[idx++] = I2C_CMD_REPEAT(src_len);
-        i2c_cmd_buf[idx++] = I2C_CMD_WR;
+        idx = i2c_put_repeat(idx, I2C_CMD_WR, src_len);
     }
 
     /* Read phase (if requested) */
@@ -455,8 +441,7 @@ void i2c_write_read_async(uint instance, uint8_t addr,
         i2c_cmd_buf[idx++] = I2C_CMD_START;
         i2c_cmd_buf[idx++] = I2C_CMD_WRB((addr << 1) | 0x01);
         if (rx_len > 1) {
-            i2c_cmd_buf[idx++] = I2C_CMD_REPEAT(rx_len - 1);
-            i2c_cmd_buf[idx++] = I2C_CMD_RDACK;
+            idx = i2c_put_repeat(idx, I2C_CMD_RDACK, rx_len - 1);
         }
         i2c_cmd_buf[idx++] = I2C_CMD_RDNACK;
     }
@@ -464,12 +449,10 @@ void i2c_write_read_async(uint instance, uint8_t addr,
     i2c_cmd_buf[idx++] = I2C_CMD_STOP;
     memory_fence();
 
-    /* Wait for channels to be free. A channel that never frees means the
-     * previous transaction wedged; starting another on top of it would
-     * clock its command list into the bus half way through. */
-    if (!i2c_wait_idle(instance, UDMA_TX_CFG_OFFSET)) return;
-    if (!i2c_wait_idle(instance, UDMA_RX_CFG_OFFSET)) return;
-    if (!i2c_wait_idle(instance, UDMA_CMD_CFG_OFFSET)) return;
+    /* A channel that never frees is stuck, so reset it */
+    if (!i2c_wait_idle(instance, UDMA_TX_CFG_OFFSET)) i2c_reset(instance);
+    if (!i2c_wait_idle(instance, UDMA_RX_CFG_OFFSET)) i2c_reset(instance);
+    if (!i2c_wait_idle(instance, UDMA_CMD_CFG_OFFSET)) i2c_reset(instance);
     i2c_bus_claim(instance);
     i2c_async_active[instance] = true;
 

@@ -1,10 +1,14 @@
 #!/bin/bash
-# bao_flash.sh: Unified build and flash tool for the Dabao SDK
+# bao_flash.sh: build and flash tool for the Dabao SDK
 #
 # Usage:
 #   ./bao_flash.sh build <example>                         Build only
 #   BAO_MMU=1 ./bao_flash.sh build <example>               Build with the MMU sandbox
 #                                                          (also when examples/<example>/bao_mmu exists)
+#   BAO_RTOS=1 ./bao_flash.sh build <example>              Build with FreeRTOS
+#                                                          (also when examples/<example>/bao_rtos exists)
+#   a file named bao_tinyusb in examples/<example>         Adds TinyUSB, as the usb_cdc example has
+#   BAO_OPT=-O2 ./bao_flash.sh build <example>             Build at another optimisation level
 #   ./bao_flash.sh flash <port> <example>                  Flash (normal, bootwait on)
 #   ./bao_flash.sh flash <port> <example> --persistent     Flash + auto-run on reset
 #   ./bao_flash.sh flash <port> <example> --icsp <dtr>     Zero-button via DTR reset
@@ -25,21 +29,12 @@
 
 set -e
 
-# ---- SDK root ----
-# Always run from the SDK root so examples/, src/, tools/, and bao1x.ld
-# resolve correctly even if this script is launched from another directory.
-
+# SDK root
 SDK_ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$SDK_ROOT"
 
-# ---- Toolchain detection ----
-# Prefer local xPack toolchain inside the SDK, then fall back to PATH.
-#
-# Checks:
-#   1. xpack-riscv-none-elf-gcc-15.2.0-1/bin/riscv-none-elf-gcc
-#   2. xpack-riscv-none-elf-gcc-*/bin/riscv-none-elf-gcc
-#   3. xpack-riscv-none-elf-gcc-*/xpack-riscv-none-elf-gcc-*/bin/riscv-none-elf-gcc
-#   4. riscv-none-elf-gcc from PATH
+# Toolchain detection
+# Use the xPack toolchain in the SDK folder first, then PATH
 
 CROSS=""
 
@@ -91,10 +86,8 @@ if [ -z "$CROSS" ]; then
 fi
 
 ARCH="-march=rv32imac_zicsr_zifencei -mabi=ilp32"
-# -fno-tree-loop-distribute-patterns: at -O2 and above GCC turns the SDK's
-# own memset/memcpy loops into calls to themselves, the stack runs through
-# SRAM, and that build killed a board. Rovari Studio passes the same flag.
-CFLAGS="-Os -Wall -Wextra -ffreestanding -nostdlib -fno-tree-loop-distribute-patterns -g"
+# Keep -fno-tree-loop-distribute-patterns, without it memset calls itself at -O2
+CFLAGS="${BAO_OPT:--Os} -Wall -Wextra -ffreestanding -nostdlib -fno-tree-loop-distribute-patterns -g"
 
 INC="-Isrc/common/bao_base/include"
 INC="$INC -Isrc/common/bao_stdlib/include"
@@ -112,6 +105,11 @@ INC="$INC -Isrc/bao1x/hardware_power/include"
 INC="$INC -Isrc/bao1x/hardware_bio/include"
 INC="$INC -Isrc/bao1x/hardware_timer/include"
 INC="$INC -Isrc/bao1x/hardware_bio_dma/include"
+INC="$INC -Isrc/bao1x/hardware_bio_usbh/include"
+INC="$INC -Isrc/bao1x/hardware_bio_can/include"
+INC="$INC -Isrc/bao1x/hardware_st7796/include"
+INC="$INC -Isrc/classb/include"
+INC="$INC -Isrc/bao1x/hardware_bio_i2s/include"
 INC="$INC -Isrc/bao1x/hardware_irq/include"
 INC="$INC -Isrc/bao1x/hardware_rram/include"
 INC="$INC -Isrc/bao1x/hardware_aes/include"
@@ -126,7 +124,7 @@ INC="$INC -Isrc/boards/include"
 INC="$INC -Isrc/sevs"
 INC="$INC -Ithird_party/fatfs"
 
-# ---- SDK source list ----
+# SDK source list
 SDK_SRCS="
     src/bao1x/hardware_gpio/gpio.c
     src/bao1x/hardware_uart/uart.c
@@ -140,6 +138,8 @@ SDK_SRCS="
     src/bao1x/hardware_power/power.c
     src/bao1x/hardware_bio/bio.c
     src/bao1x/hardware_bio_dma/bio_dma.c
+    src/bao1x/hardware_bio_usbh/bio_usbh.c
+    src/bao1x/hardware_bio_i2s/bio_i2s.c
     src/bao1x/hardware_irq/irq.c
     src/bao1x/hardware_rram/rram.c
     src/bao1x/hardware_aes/aes.c
@@ -160,7 +160,22 @@ SDK_SRCS="
     src/sevs/sevs_assert_target.c
 "
 
-# ---- Functions ----
+# FreeRTOS
+# BAO_RTOS=1 or a bao_rtos file in the example folder
+RTOS_DIR="third_party/freertos"
+RTOS_SRCS="
+    $RTOS_DIR/kernel/tasks.c
+    $RTOS_DIR/kernel/queue.c
+    $RTOS_DIR/kernel/list.c
+    $RTOS_DIR/kernel/timers.c
+    $RTOS_DIR/kernel/event_groups.c
+    $RTOS_DIR/kernel/stream_buffer.c
+    $RTOS_DIR/portable/port.c
+    $RTOS_DIR/portable/heap_4.c
+    $RTOS_DIR/portable/port_bao1x.c
+"
+
+# Functions
 
 usage() {
     echo "bao_flash.sh: Dabao SDK build and flash tool"
@@ -270,14 +285,22 @@ do_build() {
         exit 1
     fi
 
-    if [ "$EXAMPLE" = "usb_cdc" ]; then
+    local USE_TINYUSB=""
+    if [ "$EXAMPLE" = "usb_cdc" ] || [ -f "$EXAMPLE_DIR/bao_tinyusb" ]; then
+        USE_TINYUSB=1
         INC="$INC -I$EXAMPLE_DIR -Ithird_party/tinyusb/src -Ithird_party/tinyusb/src/portable/corigine/udc"
+    fi
+
+    local USE_RTOS=""
+    if [ "${BAO_RTOS:-}" = "1" ] || [ -f "$EXAMPLE_DIR/bao_rtos" ]; then
+        USE_RTOS=1
+        INC="-I$EXAMPLE_DIR $INC -I$RTOS_DIR -I$RTOS_DIR/kernel/include -I$RTOS_DIR/portable"
     fi
 
     ${CROSS}gcc $ARCH $CFLAGS $INC -c -o build/main.o "$MAIN_SRC"
 
     # Third-party libraries
-    if [ "$EXAMPLE" = "usb_cdc" ]; then
+    if [ -n "$USE_TINYUSB" ]; then
         echo "       Compiling TinyUSB ..."
         TUSB_SRCS="
             third_party/tinyusb/src/tusb.c
@@ -296,8 +319,24 @@ do_build() {
     if [ "$EXAMPLE" = "fatfs" ] || grep -q -e '"ff.h"' -e '"diskio.h"' "$MAIN_SRC"; then
         echo "       Compiling FatFS ..."
         ${CROSS}gcc $ARCH $CFLAGS $INC -Ithird_party/fatfs -c -o build/ff.o third_party/fatfs/ff.c
-        ${CROSS}gcc $ARCH $CFLAGS $INC -Ithird_party/fatfs -c -o build/diskio.o third_party/fatfs/diskio.c
-        EXTRA_OBJS="build/ff.o build/diskio.o"
+        if grep -q "DSTATUS disk_initialize" "$MAIN_SRC"; then
+            EXTRA_OBJS="$EXTRA_OBJS build/ff.o"
+        else
+            ${CROSS}gcc $ARCH $CFLAGS $INC -Ithird_party/fatfs -c -o build/diskio.o third_party/fatfs/diskio.c
+            EXTRA_OBJS="$EXTRA_OBJS build/ff.o build/diskio.o"
+        fi
+    fi
+
+    if [ -n "$USE_RTOS" ]; then
+        echo "       Compiling FreeRTOS ..."
+        python3 tools/audit_addresses.py "$RTOS_DIR/portable" || exit 1
+        ${CROSS}gcc $ARCH -g $INC -c -o build/rtos_portASM.o "$RTOS_DIR/portable/portASM.S"
+        EXTRA_OBJS="$EXTRA_OBJS build/rtos_portASM.o"
+        for f in $RTOS_SRCS; do
+            obj="build/rtos_$(basename "${f%.c}").o"
+            ${CROSS}gcc $ARCH $CFLAGS $INC -c -o "$obj" "$f" || exit 1
+            EXTRA_OBJS="$EXTRA_OBJS $obj"
+        done
     fi
 
     echo "[4/4] Linking $EXAMPLE.uf2 ..."
@@ -322,14 +361,9 @@ do_build() {
     echo ""
 }
 
-# ---- BAO_MMU sandbox build ----
-# BAO_MMU=1 in the environment, or a file named bao_mmu in the example's
-# folder, selects it. main runs in supervisor mode under an identity mapped
-# Sv32 page table (src/mmu/bao_mmu.c). The drivers that reach the SCE, the
-# RRAM controller, the CGU, the WDT or the RTC are compiled as machine mode
-# objects (msvc_*.o) with their functions renamed by bao_mmu_mside.h, and
-# supervisor code reaches them through the ecall stubs in bao_mmu_stubs.S.
-# Without BAO_MMU nothing here runs and do_build is unchanged.
+# BAO_MMU sandbox build
+# BAO_MMU=1 or a bao_mmu file in the example folder
+# Drivers that need closed registers are built as machine mode objects, msvc_*.o
 
 MMU_MSIDE_SRCS="
     src/bao1x/hardware_sha/sha.c
@@ -346,6 +380,7 @@ MMU_MSIDE_SRCS="
     src/bao1x/hardware_rtc/rtc.c
     src/bao1x/hardware_power/power.c
     src/mmu/bao_mmu.c
+    src/mmu/bao_keyvault.c
 "
 
 do_build_mmu() {
@@ -356,9 +391,33 @@ do_build_mmu() {
     local SDK_OBJS=""
     local MCFLAGS="$CFLAGS -DBAO_MMU=1"
     local MINC="$INC -Isrc/mmu"
+    local MMU_LD="bao1x_mmu.ld"
+    if [ -f "$EXAMPLE_DIR/bao_keyvault" ]; then
+        MCFLAGS="$MCFLAGS -DBAO_KEYVAULT=1"
+        MMU_LD="bao1x_mmu_keyvault.ld"
+    fi
+    local USE_FLEET=""
+    if [ -f "$EXAMPLE_DIR/bao_fleet" ]; then
+        if [ ! -f "$EXAMPLE_DIR/bao_keyvault" ]; then
+            echo "Error: bao_fleet needs a bao_keyvault file in $EXAMPLE_DIR as well"
+            exit 1
+        fi
+        USE_FLEET=1
+        MINC="$MINC -I$EXAMPLE_DIR -Isrc/fleet -Ithird_party/mbedtls/include"
+        MCFLAGS="$MCFLAGS -DMBEDTLS_CONFIG_FILE=<fleet_mbedtls_config.h>"
+    fi
     local f
     local obj
     local side
+
+    if [ "${BAO_RTOS:-}" = "1" ] || [ -f "$EXAMPLE_DIR/bao_rtos" ]; then
+        echo "Error: FreeRTOS does not build with the MMU sandbox"
+        exit 1
+    fi
+    if [ "$EXAMPLE" = "usb_cdc" ] || [ -f "$EXAMPLE_DIR/bao_tinyusb" ]; then
+        echo "Error: TinyUSB does not build with the MMU sandbox"
+        exit 1
+    fi
 
     echo ""
     echo "============================================"
@@ -376,7 +435,7 @@ do_build_mmu() {
     ${CROSS}gcc $ARCH -g -DBAO_MMU=1 -Isrc/mmu -c -o build/mmu_stubs.o src/mmu/bao_mmu_stubs.S
 
     echo "[2/4] Compiling SDK (machine mode drivers as msvc_*.o) ..."
-    for f in $SDK_SRCS src/mmu/bao_mmu.c; do
+    for f in $SDK_SRCS src/mmu/bao_mmu.c src/mmu/bao_keyvault.c; do
         side="mmu_s"
         case "$MMU_MSIDE_SRCS" in
             *"$f"*) side="msvc" ;;
@@ -407,17 +466,35 @@ do_build_mmu() {
         exit 1
     fi
 
-    ${CROSS}gcc $ARCH $MCFLAGS $MINC -c -o build/mmu_main.o "$MAIN_SRC"
+    ${CROSS}gcc $ARCH $MCFLAGS $MINC -c -o build/mmu_main.o "$MAIN_SRC" || exit 1
+
+    if [ -n "$USE_FLEET" ]; then
+        echo "       Compiling Bao Fleet client and mbedTLS ..."
+        for f in src/fleet/*.c; do
+            obj="build/mmu_fleet_$(basename "${f%.c}").o"
+            ${CROSS}gcc $ARCH $MCFLAGS $MINC -c -o "$obj" "$f" || exit 1
+            EXTRA_OBJS="$EXTRA_OBJS $obj"
+        done
+        for f in third_party/mbedtls/library/*.c; do
+            obj="build/mmu_mbedtls_$(basename "${f%.c}").o"
+            ${CROSS}gcc $ARCH $MCFLAGS -w $MINC -Ithird_party/mbedtls/library -c -o "$obj" "$f" || exit 1
+            EXTRA_OBJS="$EXTRA_OBJS $obj"
+        done
+    fi
 
     if [ "$EXAMPLE" = "fatfs" ] || grep -q -e '"ff.h"' -e '"diskio.h"' "$MAIN_SRC"; then
         echo "       Compiling FatFS ..."
         ${CROSS}gcc $ARCH $MCFLAGS $MINC -Ithird_party/fatfs -c -o build/mmu_ff.o third_party/fatfs/ff.c
-        ${CROSS}gcc $ARCH $MCFLAGS $MINC -Ithird_party/fatfs -c -o build/mmu_diskio.o third_party/fatfs/diskio.c
-        EXTRA_OBJS="build/mmu_ff.o build/mmu_diskio.o"
+        if grep -q "DSTATUS disk_initialize" "$MAIN_SRC"; then
+            EXTRA_OBJS="$EXTRA_OBJS build/mmu_ff.o"
+        else
+            ${CROSS}gcc $ARCH $MCFLAGS $MINC -Ithird_party/fatfs -c -o build/mmu_diskio.o third_party/fatfs/diskio.c
+            EXTRA_OBJS="$EXTRA_OBJS build/mmu_ff.o build/mmu_diskio.o"
+        fi
     fi
 
     echo "[4/4] Linking $EXAMPLE.uf2 ..."
-    ${CROSS}gcc $ARCH -T bao1x_mmu.ld -nostdlib -nostartfiles -Wl,--gc-sections \
+    ${CROSS}gcc $ARCH -T "$MMU_LD" -nostdlib -nostartfiles -Wl,--gc-sections \
         -o "build/${EXAMPLE}.elf" \
         build/mmu_crt0.o \
         build/mmu_stubs.o \
@@ -494,7 +571,7 @@ do_verify() {
     python3 tools/sevs/verify.py
 }
 
-# ---- Main ----
+# Main
 
 if [ $# -eq 0 ]; then
     usage

@@ -1,10 +1,8 @@
 /*
- * rtc.c - Real-time clock demo
+ * rtc.c
+ * Set the RTC to zero and print the seconds
  *
- * Initializes the RTC, sets the time to zero, and prints
- * the elapsed seconds continuously.
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB-serial RX
  */
 

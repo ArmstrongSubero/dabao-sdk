@@ -1,22 +1,10 @@
 /*
- * bao_mmu_mside.h: names of the drivers that run in machine mode
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * With BAO_MMU, bao_flash.sh compiles the SHA, AES, TRNG, PKE, ALU, RRAM,
- * WDT and RTC drivers, the signature module (hardware_sign, which calls
- * the SHA, PKE and ALU drivers) and bao_mmu.c with this header forced in front of
- * every other include. Their public functions become bao_m_<name>, so
- * calls between them stay inside machine mode, and the plain names are
- * left free for the supervisor stubs in bao_mmu_stubs.S. The driver
- * sources themselves are unchanged.
- *
- * rram_read is not renamed: it only reads, supervisor code calls it
- * directly, and the page table decides what it may read.
- *
- * The objects these files make are linked into the machine mode data
- * region of bao1x_mmu.ld, which supervisor code has no mapping for.
+ * Renames drivers to bao_m_<name> for the machine mode build
+ * bao_flash.sh puts this in front of every driver it builds that way.
+ * rram_read keeps its name since it only reads.
  */
 
 #ifndef BAO_MMU_MSIDE_H
@@ -78,6 +66,7 @@
 #define pke_sce_prepare             bao_m_pke_sce_prepare
 #define pke_wait_fr                 bao_m_pke_wait_fr
 #define pke_run                     bao_m_pke_run
+#define pke_busy_hook               bao_m_pke_busy_hook
 #define pke_seg_write               bao_m_pke_seg_write
 #define pke_seg_zero                bao_m_pke_seg_zero
 #define pke_seg_read                bao_m_pke_seg_read
@@ -132,5 +121,11 @@
 
 #define bao_mmu_bio_clock           bao_m_bao_mmu_bio_clock
 #define bao_mmu_software_reset      bao_m_bao_mmu_software_reset
+
+#define keyvault_status             bao_m_keyvault_status
+#define keyvault_generate           bao_m_keyvault_generate
+#define keyvault_public_key         bao_m_keyvault_public_key
+#define keyvault_sign_hash          bao_m_keyvault_sign_hash
+#define keyvault_destroy            bao_m_keyvault_destroy
 
 #endif

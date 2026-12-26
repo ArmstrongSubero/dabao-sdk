@@ -2,30 +2,13 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Signatures for the Baochip-1x: ECDSA on P-256, secp256k1 and P-384 with
- * the RFC 6979 deterministic nonce, and pure Ed25519 (RFC 8032).
+ * ECDSA on P-256, secp256k1 and P-384 (RFC 6979), and Ed25519 (RFC 8032)
  *
- * This module is C on top of the PKE, ALU and SHA drivers and touches no
- * register itself. Point arithmetic runs on the PKE, arithmetic modulo
- * the curve order and the field prime on the PKE's modular functions,
- * wide reductions on the ALU divider, and every hash and HMAC on the SCE
- * hash engine.
- *
- * Byte formats are the usual ones. ECDSA private keys, r, s and each
- * public key coordinate are big endian, ecdsa_key_size(curve) bytes each;
- * a public key is x then y (no 0x04 prefix) and a signature is r then s.
- * Ed25519 seeds, public keys and signatures are the 32, 32 and 64 byte
- * strings of RFC 8032.
- *
- * Secret values (private keys, the expanded Ed25519 key, nonces and their
- * inverses, the RFC 6979 HMAC state) are wiped from this module's stack
- * buffers, and the SCE RAM is cleared, before a signing call returns. The
- * drivers underneath clear the SCE RAM before each PKE call as well. None
- * of this is constant time or hardened against side channels: timing,
- * power and the order of engine calls depend on the key and the nonce.
- *
- * Every PKE call clears the SCE RAM, which also clears the AES key, so call
- * aes_set_key() again after any call here.
+ * ECDSA values are big endian, ecdsa_key_size(curve) bytes for d, r, s, x
+ * and y. A public key is x then y and a signature is r then s.
+ * Ed25519 uses the byte strings of RFC 8032.
+ * Secrets are wiped before a sign call returns. Not constant time.
+ * Set the AES key again after any call here.
  */
 
 #ifndef _HARDWARE_SIGN_H
@@ -52,26 +35,26 @@ typedef enum {
 
 /* ECDSA. curve is PKE_SECP256R1 (P-256), PKE_SECP256K1 or PKE_SECP384R1. */
 
-/* Bytes in a private key, in r, in s and in each public key coordinate:
- * 32 or 48, or 0 for a curve this module does not support. */
+/* Bytes in d, r, s, x and y, 32 or 48. 0 for an unsupported curve. */
 uint32_t ecdsa_key_size(pke_curve_t curve);
 
 /* pub (2 * size bytes) = priv * G. The key must be in 1 to n minus 1. */
 int ecdsa_public_key(pke_curve_t curve, const uint8_t *priv, uint8_t *pub);
 
-/* SIGN_OK when both coordinates are below p, the point is on the curve
- * and it is not the all zero encoding of the point at infinity. */
+/* SIGN_OK when the point is on the curve and not infinity */
 int ecdsa_check_public_key(pke_curve_t curve, const uint8_t *pub);
 
-/* Sign a message hash of 1 to 64 bytes. The nonce is RFC 6979 section 3.2
- * with HMAC over nonce_hash, which should be the hash that made hash. sig
- * is 2 * size bytes. The same key and hash always give the same sig. */
+/*
+ * Sign a hash of 1 to 64 bytes, sig is r then s.
+ * nonce_hash should be the hash that made hash.
+ */
 int ecdsa_sign_hash(pke_curve_t curve, const uint8_t *priv, sign_hash_t nonce_hash,
                     const uint8_t *hash, uint32_t hash_len, uint8_t *sig);
 
-/* SIGN_OK when sig is valid for the hash and the public key; SIGN_BAD when
- * r or s is 0 or not below n, or the equation fails; SIGN_ERR_KEY when pub
- * is not a point on the curve. */
+/*
+ * Returns SIGN_OK, SIGN_BAD for a bad signature, or SIGN_ERR_KEY if pub is
+ * not on the curve.
+ */
 int ecdsa_verify_hash(pke_curve_t curve, const uint8_t *pub,
                       const uint8_t *hash, uint32_t hash_len, const uint8_t *sig);
 
@@ -85,15 +68,14 @@ int ecdsa_verify(pke_curve_t curve, const uint8_t *pub, sign_hash_t hash,
 
 int ed25519_public_key(const uint8_t seed[32], uint8_t pub[32]);
 
-/* The public key is worked out from the seed here, so a wrong one cannot
- * be passed in. */
+/* Sign a message. The public key comes from the seed. */
 int ed25519_sign(const uint8_t seed[32], const uint8_t *msg, uint32_t msg_len,
                  uint8_t sig[64]);
 
-/* SIGN_OK when valid; SIGN_BAD when S is not below L, R does not decode
- * or the equation [S]B = R + [k]A fails; SIGN_ERR_KEY when pub does not
- * decode (y not below p, or no x for it). Cofactorless, as RFC 8032 5.1.7
- * allows. */
+/*
+ * Returns SIGN_OK, SIGN_BAD for a bad signature, or SIGN_ERR_KEY if pub does
+ * not decode.
+ */
 int ed25519_verify(const uint8_t pub[32], const uint8_t *msg, uint32_t msg_len,
                    const uint8_t sig[64]);
 

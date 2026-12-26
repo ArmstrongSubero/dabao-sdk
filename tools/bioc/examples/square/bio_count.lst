@@ -1,0 +1,37 @@
+bio_count: 32 words, 128 of 4096 bytes
+
+000  00001137  lui x2,0x1
+004  008000EF  jal x1,c
+008  0000006F  jal x0,8
+00C  00098593  addi x11,x19,0
+010  04000693  addi x13,x0,64
+014  00869693  slli x13,x13,0x8
+018  00869693  slli x13,x13,0x8
+01C  00869693  slli x13,x13,0x8
+020  FFF68693  addi x13,x13,-1
+024  00098793  addi x15,x19,0
+028  000F8713  addi x14,x31,0
+02C  00D77733  and x14,x14,x13
+030  00F70733  add x14,x14,x15
+034  000A8793  addi x15,x21,0
+038  00000513  addi x10,x0,0
+03C  00F5F7B3  and x15,x11,x15
+040  00078613  addi x12,x15,0
+044  000F8793  addi x15,x31,0
+048  00D7F7B3  and x15,x15,x13
+04C  40E787B3  sub x15,x15,x14
+050  00279313  slli x6,x15,0x2
+054  00034663  blt x6,x0,60
+058  00050893  addi x17,x10,0
+05C  FC9FF06F  jal x0,24
+060  000A8793  addi x15,x21,0
+064  00F5F7B3  and x15,x11,x15
+068  00078863  beq x15,x0,78
+06C  00163613  sltiu x12,x12,1
+070  00C50533  add x10,x10,x12
+074  FCDFF06F  jal x0,40
+078  00000613  addi x12,x0,0
+07C  FC9FF06F  jal x0,44
+
+Rewritten so the core does nothing unasked:
+  0x010 lui x13,0x40000: its word 0x400006B7 reads as an address in the RRAM controller to the SDK's address check

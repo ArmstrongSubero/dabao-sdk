@@ -2,17 +2,9 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * W25Q external NOR flash driver for the Baochip-1x.
- *
- * Command sequences derived from:
- *   - Winbond W25Q128FV datasheet
- *   - STM32F7 BSP W25Qx driver (WaveShare)
- *   - CrossBar daric_hal_flash.c (QSPI mode switching)
- *   - Xous bao1x-hal spim.rs (UDMA command construction)
- *
- * Write operations use standard SPI page program (0x02).
- * Read operations use standard SPI read (0x03) by default,
- * or quad output fast read (0x6B) when quad mode is enabled.
+ * W25Q NOR flash driver on QSPI
+ * Based on the W25Q128FV datasheet, the WaveShare W25Qx driver, the
+ * CrossBar daric_hal_flash.c and the Xous bao1x-hal spim.rs.
  */
 
 #include "hardware/w25q.h"
@@ -20,9 +12,7 @@
 #include "bao/stdlib.h"
 #include "sevs_runtime.h"
 
-/* Longest the flash may stay busy. A page program is under 3 ms and a
- * sector erase under 400 ms, but a chip erase on a W25Q128 takes up to
- * 200 s, so the waits are timed rather than counted. */
+/* A chip erase on a W25Q128 takes up to 200 s */
 #define W25Q_BUSY_TIMEOUT_MS    210000u
 
 /* W25Q command opcodes */
@@ -49,12 +39,7 @@ static uint  s_instance;
 static uint8_t s_cs;
 static bool  s_quad_enabled;
 
-/*
- * Sticky flag set when w25q_wait_busy() exhausts its bound. That function
- * returns void, so this is the only way a caller can tell that the flash
- * was still busy when the wait gave up. Cleared by w25q_init() and by
- * w25q_clear_timeout().
- */
+/* Set when w25q_wait_busy() gives up, cleared by w25q_clear_timeout() */
 static bool  s_wait_timeout;
 
 static void w25q_cs_begin(void)
@@ -89,14 +74,7 @@ static void w25q_send_addr(uint32_t addr)
 
 static int w25q_wait_wip(void)
 {
-    /*
-     * Poll SR1 until BUSY clears.
-     *
-     * The loop is bounded so a hung flash cannot lock the CPU. Exhausting
-     * the bound means the operation did not finish, which must be reported
-     * as a timeout rather than as success: callers use the return value to
-     * decide whether a program or erase completed.
-     */
+    /* Poll until BUSY clears, or report a timeout */
     uint64_t t0 = millis();
     for (;;)
     {
@@ -253,21 +231,14 @@ void w25q_clear_timeout(void)
     s_wait_timeout = false;
 }
 
-/** @brief Enable quad SPI mode by setting the QE bit in Status Register 2.
+/**
+ * @brief Quad mode, not supported yet.
  *
- *  NOT CURRENTLY SUPPORTED. Quad output fast read (0x6B) returns corrupted
- *  data past roughly the first 13 bytes on the Dabao. The cause is not yet
- *  identified: candidates are the dummy cycle count, the UDMA quad receive
- *  nibble order, or the RX path not keeping up at 4 bits per clock.
- *
- *  Single-line read, and all write and erase operations, are unaffected and
- *  verified working on hardware.
- *
- *  This returns BAO_ERROR without touching the device so that s_quad_enabled
- *  is never set and w25q_read() stays on the single-line path.
- *
- *  @return BAO_ERROR always.
- *  @req REQ-DABAO-W25Q-0007 */
+ * Quad reads (0x6B) go bad after about 13 bytes on the Dabao.
+ * Single line reads, writes and erases work.
+ * @return BAO_ERROR always.
+ * @req REQ-DABAO-W25Q-0007
+ */
 int w25q_enable_quad(void)
 {
     return BAO_ERROR;
@@ -316,13 +287,7 @@ void w25q_read(uint32_t addr, uint8_t *buf, uint32_t len)
 
     if (s_quad_enabled)
     {
-        /*
-         * Quad output fast read (0x6B):
-         *   instruction: 1-line
-         *   address: 1-line, 24-bit
-         *   dummy: 8 cycles
-         *   data: 4-line
-         */
+        /* Quad output fast read (0x6B), 24 bit address, 8 dummy cycles */
         w25q_cs_begin();
         qspi_send_cmd(s_instance, CMD_FAST_READ_QUAD_OUT);
         w25q_send_addr(addr);
@@ -332,12 +297,7 @@ void w25q_read(uint32_t addr, uint8_t *buf, uint32_t len)
     }
     else
     {
-        /*
-         * Standard read (0x03):
-         *   instruction: 1-line
-         *   address: 1-line, 24-bit
-         *   data: 1-line (no dummy cycles, no speed limit)
-         */
+        /* Read (0x03), 24 bit address, one line */
         w25q_cs_begin();
         qspi_send_cmd(s_instance, CMD_READ_DATA);
         w25q_send_addr(addr);
@@ -346,9 +306,7 @@ void w25q_read(uint32_t addr, uint8_t *buf, uint32_t len)
     }
 }
 
-/*
- * Program a single page (up to 256 bytes, must not cross page boundary).
- */
+/* Program up to 256 bytes inside one page */
 static int w25q_program_page(uint32_t addr, const uint8_t *data, uint32_t len)
 {
     SEVS_ASSERT(W25Q_PAGE_SIZE == 256);

@@ -1,19 +1,10 @@
 /*
- * pmu.c - Clock configuration summary
+ * pmu.c
+ * Print the clock tree
+ * Uses SDK constants and the UART2 divider. Do not read the CGU or PMU
+ * registers from a program, a read in that region can brick the board.
  *
- * Prints the clock tree boot0/boot1 configured, from the SDK's own
- * constants and the UART divider it measured.
- *
- * This example used to read the CGU and PMU registers at 0x40040000
- * and 0x40060000 and print them. Those blocks are part of the boot
- * chain register region, and a program that did nothing but read a
- * register in that region (the RRC at 0x40000000) destroyed a board.
- * Application code must not touch 0x4000xxxx, 0x4004xxxx or 0x4006xxxx,
- * not even to read, so the register dump is gone. Everything below
- * comes from constants and from the UART2 setup word the boot ROM
- * left behind, which lives in the UDMA block and is safe to read.
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB-serial RX
  */
 

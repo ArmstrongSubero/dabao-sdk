@@ -1,21 +1,9 @@
 /*
- * main.c: BIO quantum divider test for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Cores 0 and 2 wait for a quantum and push x31, the aclk count since the
- * core was enabled, so the FIFO holds the quantum times. An integer
- * divider gives an exact period, a fraction of 128/256 alternates between
- * the two neighbouring periods (pio_divider.v), and two cores started in
- * one write run their dividers in step. Core 3 times two adds with a
- * divider of 1001: one with the immediate 21 and one with the immediate
- * 20. Bits 24:20 of the second read as register 20, and the BIO decodes
- * the quantum halt from those bits whatever the instruction is, so it
- * only clocks on quantum cycles while it is the decoded instruction. The
- * divider is odd because the RAM ready line toggles every cycle while the
- * core clock is gated; with an even divider the core can meet it low on
- * every quantum and never finish its fetch.
+ * BIO quantum divider test
+ * Integer and fractional periods, and two cores in step
  */
 
 #include "bao.h"

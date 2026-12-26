@@ -1,10 +1,8 @@
 /*
- * i2c_mpu6050.c - Read accelerometer data from an MPU6050 over I2C
+ * i2c_mpu6050.c
+ * Read acceleration and temperature from an MPU6050
  *
- * Reads the WHO_AM_I register, then continuously reads the 3-axis
- * accelerometer and temperature. Prints raw values over UART.
- *
- * Wiring:
+ * Wiring
  *   PB11 (header pin 27) --> SCL (with 4.7K pull-up to 3V3)
  *   PB12 (header pin 26) --> SDA (with 4.7K pull-up to 3V3)
  *   3V3                  --> VCC

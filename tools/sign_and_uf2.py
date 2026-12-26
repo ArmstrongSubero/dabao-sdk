@@ -39,7 +39,7 @@ import binascii
 
 from pure25519.basic import bytes_to_clamped_scalar, scalar_to_bytes, Base
 
-# --- Ed25519ph Implementation ---
+# Ed25519ph Implementation
 
 def _sha512(m):
     return hashlib.sha512(m).digest()
@@ -65,7 +65,7 @@ def ed25519ph_sign(seed, message):
     S = r + _hint(dom2 + R_bytes + pk + prehash) * a
     return R_bytes + scalar_to_bytes(S)
 
-# --- Key ---
+# Key
 
 DEV_KEY_B64 = "MC4CAQAwBQYDK2VwBCIEIKindlyNoteThisIsADevKeyDontUseForProduction"
 
@@ -77,7 +77,7 @@ DEV_PUB = bytes([
 ])
 DEV_TAG = b"dev "
 
-# --- Constants ---
+# Constants
 
 SIGBLOCK_LEN = 768
 SIG_VERSION = 0x100

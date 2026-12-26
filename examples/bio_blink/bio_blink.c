@@ -1,11 +1,8 @@
 /*
- * bio_blink.c - GPIO square wave driven by the BIO coprocessor
+ * bio_blink.c
+ * 100 kHz square wave on PB2 from BIO core 0
  *
- * Loads a simple toggle program onto BIO core 0 and generates
- * a 100 kHz square wave on PB2, verifiable with an oscilloscope.
- * The main CPU is free to do other work while the BIO runs.
- *
- * Wiring:
+ * Wiring
  *   PB2 (header pin 31) --> scope probe
  *   GND                 --> scope ground
  *   PB14                --> USB-serial RX
@@ -15,17 +12,17 @@
 #include "hardware/bio.h"
 
 /*
- * BIO program: toggles BIO pin 2 (PB2) with quantum timing.
+ * Toggle PB2 on each quantum
  *
  *   addi  x5, x0, 4       ; bit mask for pin 2
- *   addi  x26, x5, 0      ; GPIO mask = pin 2
- *   addi  x24, x5, 0      ; pin 2 = output
+ *   addi  x26, x5, 0      ; GPIO mask
+ *   addi  x24, x5, 0      ; output
  * loop:
- *   addi  x22, x5, 0      ; set pin 2 HIGH
+ *   addi  x22, x5, 0      ; high
  *   addi  x20, x0, 0      ; wait quantum
- *   addi  x23, x0, 0      ; clear pin 2 LOW
+ *   addi  x23, x0, 0      ; low
  *   addi  x20, x0, 0      ; wait quantum
- *   jal   x0, -16          ; loop
+ *   jal   x0, -16         ; loop
  */
 static const uint32_t bio_blink_program[] = {
     0x00400293,   /* addi  x5, x0, 4    */

@@ -17,10 +17,7 @@ extern "C" {
 /* Initialize the TRNG subsystem. */
 void trng_init(void);
 
-/*
- * Generate word_count random 32-bit words into buf.
- * Returns 0 on success, negative on error (timeout).
- */
+/* Fill buf with random words. Returns 0, or negative on a timeout. */
 int trng_generate(uint32_t *buf, uint32_t word_count);
 
 /* Convenience: get a single random 32-bit value. */

@@ -1,5 +1,5 @@
 @echo off
-REM bao.bat - Unified build and flash tool for the Dabao SDK
+REM bao_flash.bat: build and flash tool for the Dabao SDK
 REM
 REM Usage:
 REM   bao_flash build <example>                           Build only
@@ -11,23 +11,30 @@ REM   bao_flash run <port> <example>                      Build + flash in one s
 REM   bao_flash run <port> <example> --persistent         Build + flash persistent
 REM   bao_flash run <port> <example> --icsp <dtr>         Build + flash ICSP
 REM   bao_flash run <port> <example> --icsp-single        Build + flash single-port ICSP
-REM   bao list                                      List available examples
+REM   bao_flash list                                List available examples
 REM
 REM Sandbox builds (MMU):
 REM   set BAO_MMU=1, then build or run as above            Build with the MMU sandbox
 REM   a file named bao_mmu in the example folder           Same, for that example only
 REM   set BAO_MMU=                                          Back to normal builds
+REM
+REM FreeRTOS builds:
+REM   set BAO_RTOS=1, then build or run as above           Build with FreeRTOS
+REM   a file named bao_rtos in the example folder          Same, for that example only
+REM   a file named rtos_config.h in the example folder     Overrides FreeRTOSConfig.h settings
+REM   a file named bao_tinyusb in the example folder       Adds TinyUSB, as the usb_cdc example has
+REM   set BAO_RTOS=                                         Back to normal builds
+REM
+REM   set BAO_OPT=-O2                                       Build at another optimisation level
+REM   set BAO_OPT=                                          Back to -Os
 
 setlocal enabledelayedexpansion
 
-REM ---- SDK root ----
-REM Run all commands from the folder where this batch file lives.
-REM This preserves the original working relative paths while allowing the
-REM script to be launched from another directory.
+REM SDK root
 set "SDK_ROOT=%~dp0"
 pushd "%SDK_ROOT%" >nul
 
-REM ---- Parse command ----
+REM Parse command
 if "%~1"=="" goto :usage
 set "CMD=%~1"
 
@@ -41,16 +48,15 @@ echo Unknown command: %CMD%
 echo.
 goto :usage
 
-REM ================================================================
 :usage
-echo bao.bat - Dabao SDK build and flash tool
+echo bao_flash.bat - Dabao SDK build and flash tool
 echo.
 echo Usage:
 echo   bao_flash build ^<example^>
 echo   bao_flash flash ^<port^> ^<example^> [--persistent^|--icsp ^<dtr^>^|--icsp-single]
 echo   bao_flash run   ^<port^> ^<example^> [--persistent^|--icsp ^<dtr^>^|--icsp-single]
-echo   bao verify
-echo   bao list
+echo   bao_flash verify
+echo   bao_flash list
 echo.
 echo Flash modes:
 echo   (default)       Normal flash, bootwait on. Press RESET to re-enter boot1.
@@ -67,9 +73,12 @@ echo.
 echo MMU sandbox:
 echo   set BAO_MMU=1 before build or run, or put a file named bao_mmu in the example folder.
 echo   set BAO_MMU= to go back to normal builds.
+echo.
+echo FreeRTOS:
+echo   set BAO_RTOS=1 before build or run, or put a file named bao_rtos in the example folder.
+echo   set BAO_RTOS= to go back to normal builds.
 goto :end
 
-REM ================================================================
 :cmd_list
 echo Available examples:
 if not exist "examples\" (
@@ -86,7 +95,6 @@ for /D %%d in (examples\*) do (
 if "!FOUND_EXAMPLE!"=="0" echo   No examples found.
 goto :end
 
-REM ================================================================
 :cmd_build
 if "%~2"=="" (
     echo Usage: bao_flash build ^<example^>
@@ -96,12 +104,10 @@ set "B_EXAMPLE=%~2"
 set "B_RETURN=end"
 goto :do_build
 
-REM ================================================================
 :cmd_verify
 python tools\sevs\verify.py
 goto :end
 
-REM ================================================================
 :cmd_flash
 if "%~3"=="" (
     echo Usage: bao_flash flash ^<port^> ^<example^> [--persistent^|--icsp ^<dtr^>^|--icsp-single]
@@ -113,7 +119,6 @@ set "F_OPT=%~4"
 set "F_ARG=%~5"
 goto :do_flash
 
-REM ================================================================
 :cmd_run
 if "%~3"=="" (
     echo Usage: bao_flash run ^<port^> ^<example^> [--persistent^|--icsp ^<dtr^>^|--icsp-single]
@@ -127,9 +132,7 @@ set "F_ARG=%~5"
 set "B_RETURN=do_flash"
 goto :do_build
 
-REM ================================================================
-REM  BUILD
-REM ================================================================
+REM BUILD
 :do_build
 set "EXAMPLE_DIR=examples\%B_EXAMPLE%"
 
@@ -138,9 +141,8 @@ if not exist "%EXAMPLE_DIR%\" (
     goto :end
 )
 
-REM ---- Toolchain detection ----
-REM Prefer local xPack toolchain beside this script, then fall back to PATH.
-REM This keeps the original working build layout and only changes how CROSS is selected.
+REM Toolchain detection
+REM Use the xPack toolchain in the SDK folder first, then PATH
 
 set "CROSS="
 set "LOCAL_CROSS=xpack-riscv-none-elf-gcc-15.2.0-1\bin\riscv-none-elf-"
@@ -199,10 +201,9 @@ if not defined CROSS (
 )
 
 set "ARCH=-march=rv32imac_zicsr_zifencei -mabi=ilp32"
-REM -fno-tree-loop-distribute-patterns: at -O2 and above GCC turns the SDK's
-REM own memset/memcpy loops into calls to themselves, the stack runs through
-REM SRAM, and that build killed a board. Rovari Studio passes the same flag.
-set "CFLAGS=-Os -Wall -Wextra -ffreestanding -nostdlib -fno-tree-loop-distribute-patterns -g"
+REM Keep -fno-tree-loop-distribute-patterns, without it memset calls itself at -O2
+if not defined BAO_OPT set "BAO_OPT=-Os"
+set "CFLAGS=!BAO_OPT! -Wall -Wextra -ffreestanding -nostdlib -fno-tree-loop-distribute-patterns -g"
 
 set "INC=-Isrc\common\bao_base\include"
 set "INC=!INC! -Isrc\common\bao_stdlib\include"
@@ -220,6 +221,11 @@ set "INC=!INC! -Isrc\bao1x\hardware_power\include"
 set "INC=!INC! -Isrc\bao1x\hardware_bio\include"
 set "INC=!INC! -Isrc\bao1x\hardware_timer\include"
 set "INC=!INC! -Isrc\bao1x\hardware_bio_dma\include"
+set "INC=!INC! -Isrc\bao1x\hardware_bio_usbh\include"
+set "INC=!INC! -Isrc\bao1x\hardware_bio_can\include"
+set "INC=!INC! -Isrc\bao1x\hardware_st7796\include"
+set "INC=!INC! -Isrc\classb\include"
+set "INC=!INC! -Isrc\bao1x\hardware_bio_i2s\include"
 set "INC=!INC! -Isrc\bao1x\hardware_irq\include"
 set "INC=!INC! -Isrc\bao1x\hardware_rram\include"
 set "INC=!INC! -Isrc\bao1x\hardware_aes\include"
@@ -280,6 +286,10 @@ if errorlevel 1 goto :fail
 if errorlevel 1 goto :fail
 "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\bio_dma.o src\bao1x\hardware_bio_dma\bio_dma.c
 if errorlevel 1 goto :fail
+"!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\bio_usbh.o src\bao1x\hardware_bio_usbh\bio_usbh.c
+if errorlevel 1 goto :fail
+"!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\bio_i2s.o src\bao1x\hardware_bio_i2s\bio_i2s.c
+if errorlevel 1 goto :fail
 "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\irq.o src\bao1x\hardware_irq\irq.c
 if errorlevel 1 goto :fail
 "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\rram.o src\bao1x\hardware_rram\rram.c
@@ -332,14 +342,24 @@ if "!MAIN_SRC!"=="" (
     goto :fail
 )
 
-if "%B_EXAMPLE%"=="usb_cdc" set "INC=!INC! -I%EXAMPLE_DIR% -Ithird_party\tinyusb\src -Ithird_party\tinyusb\src\portable\corigine\udc"
+REM TinyUSB, for usb_cdc or a bao_tinyusb file in the example folder
+set "USE_TINYUSB="
+if "%B_EXAMPLE%"=="usb_cdc" set "USE_TINYUSB=1"
+if exist "%EXAMPLE_DIR%\bao_tinyusb" set "USE_TINYUSB=1"
+if defined USE_TINYUSB set "INC=!INC! -I%EXAMPLE_DIR% -Ithird_party\tinyusb\src -Ithird_party\tinyusb\src\portable\corigine\udc"
+
+REM FreeRTOS, BAO_RTOS=1 or a bao_rtos file in the example folder
+set "USE_RTOS="
+if "%BAO_RTOS%"=="1" set "USE_RTOS=1"
+if exist "%EXAMPLE_DIR%\bao_rtos" set "USE_RTOS=1"
+if defined USE_RTOS set "INC=-I%EXAMPLE_DIR% !INC! -Ithird_party\freertos -Ithird_party\freertos\kernel\include -Ithird_party\freertos\portable"
 
 "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\main.o "!MAIN_SRC!"
 if errorlevel 1 goto :fail
 
 REM Third-party libraries
 set "EXTRA_OBJS="
-if "%B_EXAMPLE%"=="usb_cdc" (
+if defined USE_TINYUSB (
     echo       Compiling TinyUSB ...
     "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\tusb_tusb.o third_party\tinyusb\src\tusb.c
     if errorlevel 1 goto :fail
@@ -358,17 +378,47 @@ if "%B_EXAMPLE%"=="usb_cdc" (
 set "USE_FATFS="
 if "%B_EXAMPLE%"=="fatfs" set "USE_FATFS=1"
 findstr /C:"ff.h" /C:"diskio.h" "!MAIN_SRC!" >nul 2>&1 && set "USE_FATFS=1"
+set "OWN_DISK="
+findstr /C:"DSTATUS disk_initialize" "!MAIN_SRC!" >nul 2>&1 && set "OWN_DISK=1"
 if defined USE_FATFS (
     echo       Compiling FatFS ...
     "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -Ithird_party\fatfs -c -o build\ff.o third_party\fatfs\ff.c
     if errorlevel 1 goto :fail
-    "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -Ithird_party\fatfs -c -o build\diskio.o third_party\fatfs\diskio.c
+    if not defined OWN_DISK "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -Ithird_party\fatfs -c -o build\diskio.o third_party\fatfs\diskio.c
     if errorlevel 1 goto :fail
-    set "EXTRA_OBJS=build\ff.o build\diskio.o"
+    set "EXTRA_OBJS=!EXTRA_OBJS! build\ff.o"
+    if not defined OWN_DISK set "EXTRA_OBJS=!EXTRA_OBJS! build\diskio.o"
+)
+
+if defined USE_RTOS (
+    echo       Compiling FreeRTOS ...
+    python tools\audit_addresses.py third_party\freertos\portable
+    if errorlevel 1 goto :fail
+    "!CROSS!gcc" !ARCH! -g !INC! -c -o build\rtos_portASM.o third_party\freertos\portable\portASM.S
+    if errorlevel 1 goto :fail
+    "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\rtos_tasks.o third_party\freertos\kernel\tasks.c
+    if errorlevel 1 goto :fail
+    "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\rtos_queue.o third_party\freertos\kernel\queue.c
+    if errorlevel 1 goto :fail
+    "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\rtos_list.o third_party\freertos\kernel\list.c
+    if errorlevel 1 goto :fail
+    "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\rtos_timers.o third_party\freertos\kernel\timers.c
+    if errorlevel 1 goto :fail
+    "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\rtos_event_groups.o third_party\freertos\kernel\event_groups.c
+    if errorlevel 1 goto :fail
+    "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\rtos_stream_buffer.o third_party\freertos\kernel\stream_buffer.c
+    if errorlevel 1 goto :fail
+    "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\rtos_port.o third_party\freertos\portable\port.c
+    if errorlevel 1 goto :fail
+    "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\rtos_heap_4.o third_party\freertos\portable\heap_4.c
+    if errorlevel 1 goto :fail
+    "!CROSS!gcc" !ARCH! !CFLAGS! !INC! -c -o build\rtos_port_bao1x.o third_party\freertos\portable\port_bao1x.c
+    if errorlevel 1 goto :fail
+    set "EXTRA_OBJS=!EXTRA_OBJS! build\rtos_portASM.o build\rtos_tasks.o build\rtos_queue.o build\rtos_list.o build\rtos_timers.o build\rtos_event_groups.o build\rtos_stream_buffer.o build\rtos_port.o build\rtos_heap_4.o build\rtos_port_bao1x.o"
 )
 
 echo [4/4] Linking %B_EXAMPLE%.uf2 ...
-"!CROSS!gcc" !ARCH! -T bao1x.ld -nostdlib -nostartfiles -Wl,--gc-sections -o build\%B_EXAMPLE%.elf build\crt0.o build\gpio.o build\uart.o build\pwm.o build\spi.o build\i2c.o build\adc.o build\trng.o build\wdt.o build\rtc.o build\power.o build\bio.o build\bio_dma.o build\irq.o build\rram.o build\aes.o build\sha.o build\sha_stream.o build\pke.o build\pke_ecc.o build\alu.o build\ecdsa.o build\ed25519.o build\qspi.o build\w25q.o build\stdio.o build\delay.o build\stdlib.o build\events.o build\forbidden.o build\sevs_assert_target.o build\main.o !EXTRA_OBJS! -lgcc
+"!CROSS!gcc" !ARCH! -T bao1x.ld -nostdlib -nostartfiles -Wl,--gc-sections -o build\%B_EXAMPLE%.elf build\crt0.o build\gpio.o build\uart.o build\pwm.o build\spi.o build\i2c.o build\adc.o build\trng.o build\wdt.o build\rtc.o build\power.o build\bio.o build\bio_dma.o build\bio_usbh.o build\bio_i2s.o build\irq.o build\rram.o build\aes.o build\sha.o build\sha_stream.o build\pke.o build\pke_ecc.o build\alu.o build\ecdsa.o build\ed25519.o build\qspi.o build\w25q.o build\stdio.o build\delay.o build\stdlib.o build\events.o build\forbidden.o build\sevs_assert_target.o build\main.o !EXTRA_OBJS! -lgcc
 if errorlevel 1 goto :fail
 
 "!CROSS!objcopy" -O binary build\%B_EXAMPLE%.elf build\%B_EXAMPLE%.bin
@@ -387,18 +437,36 @@ echo.
 
 goto :%B_RETURN%
 
-REM ================================================================
-REM  BUILD WITH THE MMU SANDBOX
-REM ================================================================
-REM main runs in supervisor mode under the page table built by
-REM src\mmu\bao_mmu.c. The drivers that reach the SCE, the RRAM controller,
-REM the CGU, the WDT or the RTC are compiled as machine mode objects
-REM (msvc_*.o, renamed by bao_mmu_mside.h) and reached through the ecall
-REM stubs in bao_mmu_stubs.S. Same steps as do_build_mmu in bao_flash.sh.
+REM BUILD WITH THE MMU SANDBOX
+REM Drivers that need closed registers are built as machine mode objects, msvc_*.o
 :do_build_mmu
+set "MMU_NO="
+if "%BAO_RTOS%"=="1" set "MMU_NO=FreeRTOS"
+if exist "%EXAMPLE_DIR%\bao_rtos" set "MMU_NO=FreeRTOS"
+if "%B_EXAMPLE%"=="usb_cdc" set "MMU_NO=TinyUSB"
+if exist "%EXAMPLE_DIR%\bao_tinyusb" set "MMU_NO=TinyUSB"
+if defined MMU_NO (
+    echo Error: !MMU_NO! does not build with the MMU sandbox
+    goto :fail
+)
 set "MCFLAGS=!CFLAGS! -DBAO_MMU=1"
 set "MINC=!INC! -Isrc\mmu"
 set "MSIDE=-include src\mmu\bao_mmu_mside.h"
+set "MMU_LD=bao1x_mmu.ld"
+set "USE_FLEET="
+if exist "%EXAMPLE_DIR%\bao_keyvault" (
+    set "MCFLAGS=!MCFLAGS! -DBAO_KEYVAULT=1"
+    set "MMU_LD=bao1x_mmu_keyvault.ld"
+)
+if exist "%EXAMPLE_DIR%\bao_fleet" (
+    if not exist "%EXAMPLE_DIR%\bao_keyvault" (
+        echo Error: bao_fleet needs a bao_keyvault file in %EXAMPLE_DIR% as well
+        goto :fail
+    )
+    set "USE_FLEET=1"
+    set "MINC=!MINC! -I%EXAMPLE_DIR% -Isrc\fleet -Ithird_party\mbedtls\include"
+    set "MCFLAGS=!MCFLAGS! -DMBEDTLS_CONFIG_FILE=<fleet_mbedtls_config.h>"
+)
 
 echo.
 echo ============================================
@@ -443,6 +511,10 @@ if errorlevel 1 goto :fail
 if errorlevel 1 goto :fail
 "!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! -c -o build/mmu_s_bio_dma.o src\bao1x\hardware_bio_dma\bio_dma.c
 if errorlevel 1 goto :fail
+"!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! -c -o build/mmu_s_bio_usbh.o src\bao1x\hardware_bio_usbh\bio_usbh.c
+if errorlevel 1 goto :fail
+"!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! -c -o build/mmu_s_bio_i2s.o src\bao1x\hardware_bio_i2s\bio_i2s.c
+if errorlevel 1 goto :fail
 "!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! -c -o build/mmu_s_irq.o src\bao1x\hardware_irq\irq.c
 if errorlevel 1 goto :fail
 "!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! !MSIDE! -c -o build/msvc_rram.o src\bao1x\hardware_rram\rram.c
@@ -481,8 +553,10 @@ if errorlevel 1 goto :fail
 if errorlevel 1 goto :fail
 "!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! !MSIDE! -c -o build/msvc_bao_mmu.o src\mmu\bao_mmu.c
 if errorlevel 1 goto :fail
+"!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! !MSIDE! -c -o build/msvc_bao_keyvault.o src\mmu\bao_keyvault.c
+if errorlevel 1 goto :fail
 
-set "MMU_OBJS=build/mmu_s_gpio.o build/mmu_s_uart.o build/mmu_s_pwm.o build/mmu_s_spi.o build/mmu_s_i2c.o build/mmu_s_adc.o build/msvc_trng.o build/msvc_wdt.o build/msvc_rtc.o build/msvc_power.o build/mmu_s_bio.o build/mmu_s_bio_dma.o build/mmu_s_irq.o build/msvc_rram.o build/msvc_aes.o build/msvc_sha.o build/msvc_sha_stream.o build/msvc_pke.o build/msvc_pke_ecc.o build/msvc_alu.o build/msvc_ecdsa.o build/msvc_ed25519.o build/mmu_s_qspi.o build/mmu_s_w25q.o build/mmu_s_stdio.o build/mmu_s_delay.o build/mmu_s_stdlib.o build/mmu_s_events.o build/mmu_s_forbidden.o build/mmu_s_sevs_assert_target.o build/msvc_bao_mmu.o"
+set "MMU_OBJS=build/mmu_s_gpio.o build/mmu_s_uart.o build/mmu_s_pwm.o build/mmu_s_spi.o build/mmu_s_i2c.o build/mmu_s_adc.o build/msvc_trng.o build/msvc_wdt.o build/msvc_rtc.o build/msvc_power.o build/mmu_s_bio.o build/mmu_s_bio_dma.o build/mmu_s_bio_usbh.o build/mmu_s_bio_i2s.o build/mmu_s_irq.o build/msvc_rram.o build/msvc_aes.o build/msvc_sha.o build/msvc_sha_stream.o build/msvc_pke.o build/msvc_pke_ecc.o build/msvc_alu.o build/msvc_ecdsa.o build/msvc_ed25519.o build/mmu_s_qspi.o build/mmu_s_w25q.o build/mmu_s_stdio.o build/mmu_s_delay.o build/mmu_s_stdlib.o build/mmu_s_events.o build/mmu_s_forbidden.o build/mmu_s_sevs_assert_target.o build/msvc_bao_mmu.o build/msvc_bao_keyvault.o"
 
 echo [3/4] Compiling %B_EXAMPLE% ...
 set "MAIN_SRC="
@@ -506,17 +580,37 @@ set "EXTRA_OBJS="
 set "USE_FATFS="
 if "%B_EXAMPLE%"=="fatfs" set "USE_FATFS=1"
 findstr /C:"ff.h" /C:"diskio.h" "!MAIN_SRC!" >nul 2>&1 && set "USE_FATFS=1"
+set "OWN_DISK="
+findstr /C:"DSTATUS disk_initialize" "!MAIN_SRC!" >nul 2>&1 && set "OWN_DISK=1"
 if defined USE_FATFS (
     echo       Compiling FatFS ...
     "!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! -Ithird_party\fatfs -c -o build/mmu_ff.o third_party\fatfs\ff.c
     if errorlevel 1 goto :fail
-    "!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! -Ithird_party\fatfs -c -o build/mmu_diskio.o third_party\fatfs\diskio.c
+    if not defined OWN_DISK "!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! -Ithird_party\fatfs -c -o build/mmu_diskio.o third_party\fatfs\diskio.c
     if errorlevel 1 goto :fail
-    set "EXTRA_OBJS=build/mmu_ff.o build/mmu_diskio.o"
+    set "EXTRA_OBJS=build/mmu_ff.o"
+    if not defined OWN_DISK set "EXTRA_OBJS=build/mmu_ff.o build/mmu_diskio.o"
+)
+
+REM Too many objects for a cmd line, so use a response file
+if defined USE_FLEET (
+    echo       Compiling Bao Fleet client and mbedTLS ...
+    if exist build\fleet_objs.rsp del build\fleet_objs.rsp
+    for %%f in (src\fleet\*.c) do (
+        "!CROSS!gcc" !ARCH! !MCFLAGS! !MINC! -c -o build/mmu_fleet_%%~nf.o "%%f"
+        if errorlevel 1 goto :fail
+        echo build/mmu_fleet_%%~nf.o>>build\fleet_objs.rsp
+    )
+    for %%f in (third_party\mbedtls\library\*.c) do (
+        "!CROSS!gcc" !ARCH! !MCFLAGS! -w !MINC! -Ithird_party\mbedtls\library -c -o build/mmu_mbedtls_%%~nf.o "%%f"
+        if errorlevel 1 goto :fail
+        echo build/mmu_mbedtls_%%~nf.o>>build\fleet_objs.rsp
+    )
+    set "EXTRA_OBJS=!EXTRA_OBJS! @build/fleet_objs.rsp"
 )
 
 echo [4/4] Linking %B_EXAMPLE%.uf2 ...
-"!CROSS!gcc" !ARCH! -T bao1x_mmu.ld -nostdlib -nostartfiles -Wl,--gc-sections -o build\%B_EXAMPLE%.elf build/mmu_crt0.o build/mmu_stubs.o !MMU_OBJS! build/mmu_main.o !EXTRA_OBJS! -lgcc
+"!CROSS!gcc" !ARCH! -T !MMU_LD! -nostdlib -nostartfiles -Wl,--gc-sections -o build\%B_EXAMPLE%.elf build/mmu_crt0.o build/mmu_stubs.o !MMU_OBJS! build/mmu_main.o !EXTRA_OBJS! -lgcc
 if errorlevel 1 goto :fail
 
 "!CROSS!objcopy" -O binary build\%B_EXAMPLE%.elf build\%B_EXAMPLE%.bin
@@ -535,9 +629,7 @@ echo.
 
 goto :%B_RETURN%
 
-REM ================================================================
-REM  FLASH
-REM ================================================================
+REM FLASH
 :do_flash
 set "UF2=build\%F_EXAMPLE%.uf2"
 
@@ -574,7 +666,6 @@ echo Flashing %UF2% via %F_PORT% (single-port ICSP) ...
 python tools\serial_flash.py --icsp-single %F_PORT% %UF2%
 goto :end
 
-REM ================================================================
 :fail
 echo.
 echo *** FAILED ***

@@ -1,12 +1,9 @@
 /*
- * adc_read.c - Read analog voltage on PC9
+ * adc_read.c
+ * Read the voltage on PC9 and the chip temperature
  *
- * Reads the ADC channel connected to PC9 and the internal temperature
- * sensor, printing the raw values and computed voltages.
- *
- * Wiring:
- *   PC9 (header pin 6) --> voltage to measure, 1.208 V full scale and
- *   0.3 to 1.0 V for the documented accuracy; use a divider above that
+ * Wiring
+ *   PC9 (header pin 6) --> 0 to 1.2 V, use a divider above that
  *   PB14 --> USB-serial RX
  */
 

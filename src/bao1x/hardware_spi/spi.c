@@ -12,20 +12,8 @@
 #include "sevs_runtime.h"
 
 /*
- * EOT event generation.
- *
- * SPI_CMD_EOT carries an event bit and this driver passed 1 in every
- * command list, so every transfer raised a UDMA SPI event on the SoC
- * event bus. Nothing here waits on that event: all three functions
- * poll the channel enable bits instead.
- *
- * evc.sv maps event bus lines onto RRC one way counters, and rrc.sv
- * turns a selected, enabled, masked event into a program cycle on a
- * one way counter in RRAM. Those counters are irreversible. Whether
- * any of that is armed on a stock boot cannot be checked from user
- * code, because the registers that would say are in the boot chain
- * region and reading them is itself a tamper event.
- *
+ * Leave the EOT event off. Nothing waits on it, and events can be wired to
+ * the one way counters.
  */
 #ifndef SPI_EOT_EVT
 #define SPI_EOT_EVT 0
@@ -35,9 +23,7 @@ static uint8_t spi_tx_buf[256] __attribute__((section(".dma_buffers")));
 static uint8_t spi_rx_buf[256] __attribute__((section(".dma_buffers")));
 static uint32_t spi_cmd_buf[8] __attribute__((section(".dma_buffers")));
 
-/* SPI mode per instance, packed as (cpol << 1) | cpha. 0 is mode 0, the
- * reset value, so a caller that never sets a mode gets the same command
- * words as before. */
+/* Mode per instance, (cpol << 1) | cpha */
 static uint8_t spi_mode[4];
 
 static const uintptr_t spi_base[] = {
@@ -61,12 +47,7 @@ static inline volatile uint32_t *spi_reg(uint inst, uint offset)
 
 #define SPI_POLL_LIMIT 1000000
 
-/*
- * The three DMA buffers are shared by all four instances, so before any
- * of them is refilled the instance that last used them must be idle. A
- * blocking call waits for its own transfer, so this only ever has to
- * wait for an async transfer that is still running.
- */
+/* The buffers are shared, so wait for the last user to finish */
 static uint s_buf_owner = 0xFFu;
 
 static bool spi_channels_idle(uint inst)

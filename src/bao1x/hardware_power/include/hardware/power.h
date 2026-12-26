@@ -18,9 +18,8 @@ extern "C" {
 #define POWER_WAKE_RTC   (1u << 1)
 
 /*
- * Hold the chip in power down until a wake source rises, after which it
- * boots again from the start. Returns false, without powering down, when
- * no wake source is given or one is already high.
+ * Power down until a wake source rises, then boot again.
+ * Returns false if no source is given or one is already high.
  */
 bool power_down(uint32_t wake_sources);
 

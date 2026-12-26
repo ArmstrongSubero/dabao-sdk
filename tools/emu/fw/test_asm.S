@@ -1,7 +1,6 @@
 /*
- * trap_regs_test: load every general register with a pattern, let the
- * rig deliver an interrupt through the real _trap_entry while nops run,
- * then dump the registers and have C count the ones that came back wrong.
+ * Fill the registers, take an interrupt through _trap_entry and check
+ * that they all come back
  */
 
     .section .text

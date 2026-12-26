@@ -1,23 +1,8 @@
 /*
- * main.c: SCE AES block cipher modes for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * The AES engine in rtl/modules/crypto_top/rtl/aes.sv runs ECB, CBC, CTR,
- * OFB and CFB with 128 bit feedback. This program drives every mode
- * through the SDK driver (aes_set_key, aes_set_iv, aes_encrypt_mode,
- * aes_decrypt_mode) with AES-128, AES-192 and AES-256.
- *
- * Checks, each line ending in PASS or FAIL:
- *   the four block vectors of NIST SP 800-38A appendix F for every mode
- *   and key size, encrypt and decrypt;
- *   a message split over two driver calls, which only matches when the
- *   engine writes the chaining value back after each block;
- *   320 bytes, which the driver sends as a 256 byte and a 64 byte piece;
- *   a CTR counter block ending in ffffffff, where the engine counts the
- *   last 32 bits only and wraps them to 0 without a carry;
- *   an unknown mode refused by the driver.
+ * AES ECB, CBC, CTR, OFB and CFB against the NIST SP 800-38A vectors
  */
 
 #include "bao.h"

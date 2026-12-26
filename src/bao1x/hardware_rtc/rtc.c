@@ -8,22 +8,14 @@
 #include "hardware/rtc.h"
 #include "hardware/regs/addressmap.h"
 #include "hardware/regs/pmu.h"
+#define BAO_DRIVER
+#include "bao/bao_forbidden.h"
 #include "sevs_runtime.h"
 
 /*
- * The RTC counts rising edges of clk1hz, which ao_sysctrl.sv makes by
- * toggling a register every CLK1HZ_FD + 1 cycles of clk32k, so the tick
- * rate is clk32k / (2 * (CLK1HZ_FD + 1)). The Dabao has no 32 kHz crystal,
- * and its internal RC oscillator measured about 23,970 Hz on the board
- * (749 ticks/s at FD 15, 1198 at FD 9, 5994 at FD 1). It varies per chip
- * and drifts with temperature, so a fixed divider cannot give an accurate
- * 1 Hz tick.
- *
- * CLK1HZ_FD is a 14-bit field. Writes above 0x3FFF are truncated:
- * writing 32499 lands as 16115.
- *
- * CLK1HZ_FD = 0 measures about 0.7x the rate the formula predicts, so do
- * not use it as a reference point when calibrating.
+ * Tick rate is clk32k / (2 * (div + 1)). The Dabao has no 32 kHz crystal and
+ * its RC oscillator is about 24 kHz, so calibrate the divider.
+ * CLK1HZ_FD is 14 bits. Do not calibrate from 0, it runs slow.
  */
 #define RTC_FD_MASK          0x3FFFu
 
@@ -35,21 +27,17 @@
  *  @req REQ-DABAO-RTC-0001 */
 void rtc_set_divider(uint32_t div)
 {
-    AON_CLK1HZ_FD = div & RTC_FD_MASK;
+    BAO_DRIVER_WRITE32(AON_CLK1HZ_FD, div & RTC_FD_MASK);
     memory_fence();
 }
 
 
 /** @brief Initialize the RTC by stopping it.
- *
- *  Leaves the boot divider in place, so the RTC will not tick at 1 Hz.
- *  An accurate tick requires measuring the oscillator on your own board
- *  and setting the divider with rtc_set_divider(). See the note at the
- *  top of this file.
+ *  Set the divider with rtc_set_divider() to get an accurate 1 Hz.
  *  @req REQ-DABAO-RTC-0002 */
 void rtc_init(void)
 {
-    RTC_CR &= ~1u;
+    BAO_DRIVER_WRITE32(RTC_CR, BAO_DRIVER_READ32(RTC_CR) & ~1u);
     memory_fence();
 }
 
@@ -57,8 +45,8 @@ void rtc_init(void)
  *  @req REQ-DABAO-RTC-0002 */
 void rtc_start(void)
 {
-    SEVS_ASSERT((RTC_CR & ~1u) == (RTC_CR & ~1u));
-    RTC_CR |= 1;
+    SEVS_ASSERT((BAO_DRIVER_READ32(RTC_CR) & ~1u) == (BAO_DRIVER_READ32(RTC_CR) & ~1u));
+    BAO_DRIVER_WRITE32(RTC_CR, BAO_DRIVER_READ32(RTC_CR) | 1u);
     memory_fence();
 }
 
@@ -66,8 +54,8 @@ void rtc_start(void)
  *  @req REQ-DABAO-RTC-0003 */
 void rtc_stop(void)
 {
-    SEVS_ASSERT((RTC_CR & 1u) || !(RTC_CR & 1u));
-    RTC_CR &= ~1;
+    SEVS_ASSERT((BAO_DRIVER_READ32(RTC_CR) & 1u) || !(BAO_DRIVER_READ32(RTC_CR) & 1u));
+    BAO_DRIVER_WRITE32(RTC_CR, BAO_DRIVER_READ32(RTC_CR) & ~1u);
     memory_fence();
 }
 
@@ -77,7 +65,7 @@ void rtc_stop(void)
 void rtc_set_time(uint32_t seconds)
 {
     SEVS_ASSERT(seconds <= 0xFFFFFFFF);
-    RTC_LR = seconds;
+    BAO_DRIVER_WRITE32(RTC_LR, seconds);
     memory_fence();
 }
 
@@ -86,7 +74,7 @@ void rtc_set_time(uint32_t seconds)
  *  @req REQ-DABAO-RTC-0005 */
 uint32_t rtc_get_time(void)
 {
-    return RTC_DR;
+    return BAO_DRIVER_READ32(RTC_DR);
 }
 
 /** @brief Set the match value for the alarm.
@@ -94,8 +82,8 @@ uint32_t rtc_get_time(void)
  *  @req REQ-DABAO-RTC-0006 */
 void rtc_set_alarm(uint32_t seconds)
 {
-    RTC_MR = seconds;
-    RTC_ICR = 1;
+    BAO_DRIVER_WRITE32(RTC_MR, seconds);
+    BAO_DRIVER_WRITE32(RTC_ICR, 1u);
     memory_fence();
 }
 
@@ -104,14 +92,14 @@ void rtc_set_alarm(uint32_t seconds)
  *  @req REQ-DABAO-RTC-0006 */
 bool rtc_alarm_fired(void)
 {
-    return (RTC_RIS & 1u) != 0;
+    return (BAO_DRIVER_READ32(RTC_RIS) & 1u) != 0;
 }
 
 /** @brief Clear the alarm flag.
  *  @req REQ-DABAO-RTC-0006 */
 void rtc_clear_alarm(void)
 {
-    RTC_ICR = 1;
+    BAO_DRIVER_WRITE32(RTC_ICR, 1u);
     memory_fence();
 }
 
@@ -120,7 +108,7 @@ void rtc_clear_alarm(void)
  *  @req REQ-DABAO-RTC-0007 */
 void rtc_alarm_wake(bool enable)
 {
-    RTC_IMSC = enable ? 1u : 0u;
+    BAO_DRIVER_WRITE32(RTC_IMSC, enable ? 1u : 0u);
     memory_fence();
 }
 

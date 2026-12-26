@@ -1,0 +1,25 @@
+bio_uart_tx: 23 words, 92 of 4096 bytes
+
+000  00001137  lui x2,0x1
+004  008000EF  jal x1,c
+008  0000006F  jal x0,8
+00C  00080713  addi x14,x16,0
+010  00070D13  addi x26,x14,0
+014  00070B13  addi x22,x14,0
+018  00070C13  addi x24,x14,0
+01C  FFF74613  xori x12,x14,-1
+020  00080793  addi x15,x16,0
+024  00179793  slli x15,x15,0x1
+028  1FE7F793  andi x15,x15,510
+02C  2007E793  ori x15,x15,512
+030  00A00693  addi x13,x0,10
+034  00000A13  addi x20,x0,0
+038  0017F593  andi x11,x15,1
+03C  00058C63  beq x11,x0,54
+040  00070B13  addi x22,x14,0
+044  FFF68693  addi x13,x13,-1
+048  0017D793  srli x15,x15,0x1
+04C  FE0694E3  bne x13,x0,34
+050  FD1FF06F  jal x0,20
+054  00060B93  addi x23,x12,0
+058  FEDFF06F  jal x0,44

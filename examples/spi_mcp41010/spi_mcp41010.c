@@ -1,14 +1,8 @@
 /*
- * spi_mcp41010.c - MCP41010 digital potentiometer over SPI
+ * spi_mcp41010.c
+ * Sweep an MCP41010 digital pot, measure PW0 with a multimeter
  *
- * Sweeps the wiper of an MCP41010 10K digital pot up and down.
- * Measure the voltage on the wiper pin (PW0) with a multimeter.
- *
- * The UDMA SPI handles clocking automatically. CS is toggled
- * manually via a GPIO pin since the MCP41010 needs CS to latch
- * the command on the rising edge.
- *
- * Wiring:
+ * Wiring
  *   PC0 (header pin 14) --> SCK  (MCP pin 2)
  *   PC1 (header pin 12) --> SI   (MCP pin 3)
  *   PB4 (header pin 34) --> CS   (MCP pin 1)

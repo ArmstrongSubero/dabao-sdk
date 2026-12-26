@@ -1,7 +1,6 @@
 /*
- * trng.c - Hardware random number generator
- *
- * Generates random numbers using the SCE TRNG and prints them over UART.
+ * trng.c
+ * Print random numbers from the hardware TRNG
  */
 
 #include "bao.h"

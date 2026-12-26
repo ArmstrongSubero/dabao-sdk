@@ -1,33 +1,9 @@
 /*
- * main.c: Ed25519 (RFC 8032, pure) for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Drives the SDK's hardware_sign module (ed25519.c): SHA-512 on the SCE
- * hash engine, the point multiplications and additions on the PKE, the
- * square root of point decoding on the PKE's modular exponent and the
- * reductions mod L on the ALU divider.
- *
- * Test vectors: RFC 8032, "Edwards-Curve Digital Signature Algorithm
- * (EdDSA)", section 7.1, Ed25519 TEST 1 (empty message), TEST 2 (one
- * byte), TEST 3 (two bytes) and TEST SHA(abc) (the 64 byte SHA-512 of
- * "abc" as the message). The 300 byte message has no published vector;
- * its signature was worked out with tests/sign_ref.py and checked with the
- * cryptography package (OpenSSL), and is there to make the engine hash
- * more than one block.
- *
- * Checks, each line ending in PASS or FAIL:
- *   the public key from each seed, the exact signature, verify, and
- *   rejects of a changed message and of one bit flipped in R and in S;
- *   S not canonical (S + L, L, all ones), public keys with y = p, with no
- *   x for their y, and with x = 0 and the sign bit set; R that does not
- *   decode; the wrong public key; the identity as public key; bad
- *   arguments; TEST 3 signed with the message inside the signature
- *   buffer;
- *   no copy of the secret scalar or the prefix left on the stack below
- *   the caller after a signature.
- * The time a sign and a verify take is printed with millis().
+ * Ed25519 against the RFC 8032 section 7.1 vectors
+ * Also checks bad keys, bad signatures and that the key is off the stack.
  */
 
 #include "bao.h"
@@ -80,9 +56,7 @@ static bool same(const uint8_t *a, const uint8_t *b, uint32_t n)
     return true;
 }
 
-/* True when the n byte pattern appears anywhere in the 4 KB of stack
- * below this function's frame, where the frames of the call just made
- * were. */
+/* Search the 4 KB of stack below this frame for a pattern */
 static bool __attribute__((noinline)) stack_has(const uint8_t *pat, uint32_t n)
 {
     const uint8_t *top = (const uint8_t *)__builtin_frame_address(0);
@@ -280,9 +254,7 @@ int main(void)
         result(rc == SIGN_OK && same(bad, want, 64));
     }
 
-    /* Last: TEST 1 again, then look for the expanded key below this frame.
-     * h is SHA-512(seed): its first half clamped is the secret scalar, its
-     * second half the prefix. The SCE RAM is left cleared for the host. */
+    /* Sign once more, then look for the expanded key on the stack */
     a = sha512_hash(seed, 32, h);
     rc = ed25519_sign(seed, NULL, 0, sig);
     b = 0;

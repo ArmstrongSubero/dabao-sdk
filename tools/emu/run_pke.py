@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """
-run_pke.py: run the pke_bigint and pke_ecc examples in the Baochip-1x
-model with the SCE model attached, and check every test passes with no
-watcher or model violations.
+run_pke.py: run pke_bigint and pke_ecc in the model with the SCE model attached
 
 Copyright (c) 2026 Armstrong Subero
 SPDX-License-Identifier: Apache-2.0

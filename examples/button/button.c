@@ -1,18 +1,11 @@
 /*
- * button.c - Read a push button on PB3
+ * button.c
+ * Read a push button on PB3 and show it on the LED
  *
- * Reads a button connected between PB3 and GND. The internal pull-up
- * holds the pin high when the button is not pressed. Pressing the button
- * pulls it low. The LED on PB1 mirrors the button state.
- *
- * This demonstrates gpio_get(), gpio_pull_up(), and input configuration.
- *
- * Wiring:
- *   PB3 (header pin 32) --> one leg of push button
- *   GND                 --> other leg of push button
+ * Wiring
+ *   PB3 (header pin 32) --> button --> GND
  *   PB1 (header pin 29) --> LED --> 330R --> GND
- *   PB14                --> USB-serial RX (for serial output)
- *   GND                 --> USB-serial GND
+ *   PB14                --> USB-serial RX
  */
 
 #include "bao.h"

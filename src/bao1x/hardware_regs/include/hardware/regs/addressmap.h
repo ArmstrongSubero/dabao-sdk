@@ -2,8 +2,7 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Baochip-1x SoC address map.
- * All addresses verified against bao1x_peri.h and working bare metal code.
+ * Address map of the Baochip-1x
  */
 
 #ifndef _HARDWARE_REGS_ADDRESSMAP_H

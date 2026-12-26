@@ -1,10 +1,8 @@
 /*
- * sha.c - SHA-256 hardware hash using the SHA driver
+ * sha.c
+ * SHA-256 of the empty string and "abc" against known vectors
  *
- * Hashes the empty string and "abc" using the hardware SHA-256 engine.
- * Verifies against known NIST test vectors.
- *
- * Wiring:
+ * Wiring
  *   PB14 --> USB-serial RX
  */
 

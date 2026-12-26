@@ -192,7 +192,7 @@
 #define UDC_CMD_CLEAR_HALT                  6
 #define UDC_CMD_RESET_EP                    7
 #define UDC_CMD_STOP_EP                     8
-#define UDC_CMD_REQUEST_SLOT                9
+#define UDC_CMD_SET_TR_DQ_PTR               9   /* number from the Xous driver */
 
 /* IMAN -- interrupter management */
 #define UDC_IMAN_IP                         (1u << 0)   /* Interrupt pending (W1C) */

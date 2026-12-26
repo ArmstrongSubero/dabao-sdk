@@ -2,22 +2,12 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * QSPI driver for the Baochip-1x UDMA SPI master.
+ * QSPI driver for the Baochip-1x UDMA SPI master
  *
- * Uses the UDMA command-based protocol with the full command set
- * including SEND_CMD (opcode 0x2), DUMMY (opcode 0x4), and
- * quad-mode TX/RX via bit 27 of the command word.
- *
- * Pin assignments derived from the CrossBar pinmap HAL:
  *   SPIM1: PC7=D0, PC8=D1, PC9=D2, PC10=D3, PC11=CLK, PC12=CS0 (all AF1)
  *
- * PC13 is QSPI1_CS1 in the pin mux and is deliberately not configured here.
- * On Dabao that pin is the USB SE0 line and the PROG button, which boot1
- * reads to enter the bootloader. Muxing it for a chip select removes the
- * only way back into the bootloader on a board flashed in persistent mode,
- * and it would happen to anyone calling qspi_init even if they never select
- * CS1. Single device operation on CS0 is unaffected. A design that needs
- * two devices on one bus must mux PC13 itself and accept losing PROG.
+ * PC13 (CS1) is left alone. It is the PROG button on the Dabao, and a
+ * persistent board needs it to get back to boot1.
  */
 
 #include "hardware/qspi.h"
@@ -47,12 +37,7 @@ static const uint32_t spim_cg[] = {
 
 static uint8_t qspi_clkdiv[4];
 
-/*
- * Per instance timeout flag. Every wait loop in this driver is bounded so a
- * hung device cannot lock the CPU. A loop that exhausts sets this flag, so a
- * caller can tell an abandoned transfer from a completed one. Sticky until
- * qspi_clear_timeout() or qspi_init().
- */
+/* Set when a wait runs out, cleared by qspi_clear_timeout() or qspi_init() */
 static bool qspi_timeout[4];
 
 static inline volatile uint32_t *qreg(uint inst, uint offset)
@@ -112,8 +97,7 @@ void qspi_init(uint instance, uint8_t clkdiv)
     /* Pin muxing for SPIM1 (Dabao QSPI port) */
     if (instance == 1)
     {
-        /* All SPIM1 pins are AF1 on port C. PC13 (CS1) is left as boot1
-         * configured it, because on Dabao it is SE0 and the PROG button. */
+        /* SPIM1 pins. Leave PC13 alone, it is the PROG button. */
         gpio_set_function(GPIO_PORT_C,  7, GPIO_FUNC_AF1);  /* D0 */
         gpio_set_function(GPIO_PORT_C,  8, GPIO_FUNC_AF1);  /* D1 */
         gpio_set_function(GPIO_PORT_C,  9, GPIO_FUNC_AF1);  /* D2 */

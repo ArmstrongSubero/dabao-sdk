@@ -2,11 +2,8 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Interrupt dispatch system for the Baochip-1x.
- *
- * Provides the trap_dispatch function that the crt0 startup calls.
- * Walks the VexRiscv MIP register to find pending IRQ arrays,
- * reads each array's EV_PENDING, and dispatches to registered handlers.
+ * Interrupt dispatch for the Baochip-1x
+ * crt0 calls trap_dispatch, which runs the registered handlers.
  */
 
 /* @sevs-callbacks */
@@ -42,10 +39,7 @@ static const uint32_t irq_array_base[20] = {
 #define IRQ_EV_PENDING      0x10
 #define IRQ_EV_ENABLE       0x14
 
-/*
- * Callback table: 20 IRQ arrays, slot 20 for TickTimer,
- * slots 21-29 unused, slot 30 for Timer0.
- */
+/* 20 arrays, slot 20 for the TickTimer and slot 30 for Timer0 */
 #define IRQ_TABLE_SIZE      31
 static irq_handler_t irq_handlers[IRQ_TABLE_SIZE];
 
@@ -59,11 +53,7 @@ static inline void csr_write_mim(uint32_t val) {
     __asm__ volatile ("csrw " BAO_CSR_XIM ", %0" :: "r"(val));
 }
 
-/*
- * Atomic set/clear of MIM bits. csrrs/csrrc are single instructions,
- * so an interrupt cannot land between a read and a write and lose
- * the update. Do not replace these with read-modify-write.
- */
+/* Single instruction set and clear, do not use read modify write here */
 static inline void csr_set_mim(uint32_t mask) {
     __asm__ volatile ("csrrs zero, " BAO_CSR_XIM ", %0" :: "r"(mask));
 }
@@ -116,11 +106,7 @@ void irq_enable(uint32_t irq_no)
 {
     SEVS_ASSERT(irq_no <= 30);
 
-    /*
-     * Enable all event bits in the IRQ array. Sources 20 (TickTimer)
-     * and 30 (Timer0) are not arrays; their event enables live in
-     * their own peripheral registers.
-     */
+    /* Turn on all events in the array. TickTimer and Timer0 have their own. */
     if (irq_no < 20) {
         volatile uint32_t *ev_enable =
             (volatile uint32_t *)(irq_array_base[irq_no] + IRQ_EV_ENABLE);
@@ -158,10 +144,7 @@ void irq_disable(uint32_t irq_no)
     csr_clear_mim(1u << irq_no);
 }
 
-/*
- * Main trap dispatch. Overrides the weak default in stdlib.c.
- * Called by crt0 on any trap (interrupt or exception).
- */
+/* Called by crt0 on every trap, replaces the weak one in stdlib.c */
 /** @brief Main trap handler called by crt0 on any interrupt or exception.
  *  @req REQ-DABAO-IRQ-0005 */
 void trap_dispatch(void)
@@ -174,23 +157,14 @@ void trap_dispatch(void)
         /* Machine external interrupt */
         uint32_t pending = csr_read_mip_vex();
 
-        /*
-         * Check Timer0 (bit 30).
-         * The pending bit is cleared unconditionally. If it were only
-         * cleared when a handler exists, enabling the IRQ without
-         * registering a handler would leave the line asserted and the
-         * CPU would re-enter this function forever.
-         */
+        /* Timer0, cleared even without a handler or it would fire forever */
         if (pending & (1u << 30)) {
             TIMER0_EV_PENDING = 1;
             if (irq_handlers[30])
                 irq_handlers[30](1);
         }
 
-        /*
-         * Check TickTimer (bit 20). Not an IRQ array, so it needs its
-         * own case exactly like Timer0 above.
-         */
+        /* TickTimer */
         if (pending & (1u << 20)) {
             TICKTIMER_EV_PENDING = 1;
             if (irq_handlers[20])

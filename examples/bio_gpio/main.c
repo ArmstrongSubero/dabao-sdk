@@ -1,17 +1,8 @@
 /*
- * main.c: BIO GPIO mask, event register, clock count and trap test for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Core 0 drives BIO pins 4 to 7 through the gpio mask and reads them back
- * through x21 (one instruction later, since the pads lag the write by two
- * cycles and the input synchronizer by two more). x21 sets and clears the
- * masked pins, x22 sets, x23 clears where the value is 0, x24 and x25 set
- * and clear the direction. Core 1 sets and clears events with x28 and x29
- * while the host does the same through EVENT_SET and EVENT_CLR. Core 2
- * reads x31 twice in a row. Core 3 runs ebreak and traps. DBG_PADOUT and
- * DBG_PADOE are left out of the read mux in the RTL and read 0.
+ * BIO GPIO mask, events, clock count and trap test
  */
 
 #include "bao.h"

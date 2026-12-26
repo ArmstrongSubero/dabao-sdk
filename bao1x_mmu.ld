@@ -1,34 +1,18 @@
 /*
- * bao1x_mmu.ld: Baochip-1x bare metal with the BAO_MMU sandbox
+ * bao1x_mmu.ld
+ * Linker script for the MMU sandbox (bao_mmu)
  *
- * Used instead of bao1x.ld when an example is built with BAO_MMU=1 (or
- * its folder holds a file named bao_mmu). RRAM and IFRAM are laid out as
- * in bao1x.ld; SRAM is split so the page table can leave unmapped guard
- * pages between the parts:
+ *   0x61000000  machine data        16 KB   not mapped for the program
+ *   0x61004000  machine stack       16 KB   not mapped for the program
+ *   0x61008000  page tables         80 KB   read only
+ *   0x6101C000  guard                4 KB   not mapped
+ *   0x6101D000  main stack           8 KB
+ *   0x6101F000  guard                4 KB   not mapped
+ *   0x61020000  trap stack           4 KB
+ *   0x61021000  .data, .bss, crash record
  *
- *   0x61000000  machine data        16 KB   never mapped for supervisor
- *   0x61004000  machine stack       16 KB   never mapped for supervisor
- *   0x61008000  page tables         80 KB   read only to supervisor code
- *   0x6101C000  guard                4 KB   never mapped
- *   0x6101D000  main stack           8 KB   supervisor, grows down
- *   0x6101F000  guard                4 KB   never mapped
- *   0x61020000  trap stack           4 KB   supervisor interrupt handler
- *   0x61021000  .data, .bss                 supervisor
- *               crash record
- *   ...         unmapped up to the end of SRAM at 0x61200000
- *
- * Machine data is at the bottom so nothing supervisor code can name lies
- * below it within reach: a buffer handed to a machine mode service only
- * ever runs upward from its start, and every supervisor page is above the
- * machine region or more than 2 MB below it (bao_mmu.c caps lengths at
- * 2 MB). A main stack that runs past its 8 KB reaches the guard page under
- * it and the first push there ends in a store page fault; a store that got
- * past it would still land in SRAM. Below SRAM is unmapped as well; what
- * answers there is not settled (rrc.sv decodes only part of the address).
- *
- * The objects bao_flash.sh compiles as machine mode code (msvc_*.o) have
- * their .data and .bss placed in the machine data region; everything else
- * is supervisor data.
+ * RRAM and IFRAM are the same as bao1x.ld.
+ * msvc_*.o go in the machine data region.
  */
 
 ENTRY(_start)
@@ -65,7 +49,8 @@ _mmu_tables_count = 20;
 
 SECTIONS
 {
-    .text : ALIGN(4)
+    /* Fixed start, so a table with a large alignment cannot move the program. */
+    .text ORIGIN(RRAM) :
     {
         KEEP(*(.text.entry))
         . = 0x100;

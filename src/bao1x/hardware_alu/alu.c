@@ -2,10 +2,9 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * ALU driver for the Baochip-1x SCE.
- *
- * Ported from the CrossBar Daric SDK drivers/Src/sce/alu.c and the
- * bndivision_le() wrapper in middleware/crossbar/crypto/ll_api.c
+ * ALU driver for the Baochip-1x SCE
+ * Ported from the CrossBar Daric SDK drivers/Src/sce/alu.c and
+ * middleware/crossbar/crypto/ll_api.c
  * (Copyright 2024 to 2026 CrossBar, Inc., Apache 2.0).
  */
 
@@ -65,8 +64,7 @@ static int alu_run(uint32_t fn)
     return alu_status(pke_wait_fr(&ALU_FR, ALU_MS_OP));
 }
 
-/* The ALU reads little endian operands with the two words of each 64 bit
- * unit swapped (an RTL quirk the vendor works around in software). */
+/* The ALU wants the two words of each 64 bit unit swapped */
 static void swap_pairs(volatile uint32_t *seg, uint32_t words)
 {
     for (uint32_t i = 0; i + 1 < words; i += 2) {
@@ -139,8 +137,7 @@ int alu_div(const uint32_t *x, uint32_t x_words,
         return ALU_OK;
     }
 
-    /* The hardware wants a dividend of at least 65 bits; below that both
-     * operands fit in 64 bits and plain division does it. */
+    /* The ALU needs at least 65 bits, plain division does the rest */
     if (pke_bn_bits(x, xw) <= 64) {
         uint64_t a = x[0] | ((xw > 1) ? ((uint64_t)x[1] << 32) : 0);
         uint64_t b = y[0] | ((yw > 1) ? ((uint64_t)y[1] << 32) : 0);
@@ -171,8 +168,7 @@ int alu_div(const uint32_t *x, uint32_t x_words,
 
     uint32_t qws = (ALU_SRDIVLEN & 0xFFu) * 2u;
     uint32_t rws = ((ALU_SRDIVLEN >> 8) & 0xFFu) * 2u;
-    /* A dividend longer than 126 words reports 0 here; the quotient is
-     * then the full 128 words. */
+    /* Over 126 words the length reads 0, the quotient is then 128 words */
     if (qws == 0 && xp > 126)
         qws = 128;
     if (qws > xp)

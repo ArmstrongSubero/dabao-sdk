@@ -1,30 +1,9 @@
 /*
- * main.c: BIO DMA filter window and gutter test for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Core 0 runs rounds: it takes a window address, a value and an outside
- * address from the FIFOs, stores the value inside the window and outside
- * it, loads the outside address back and loads the next word of the
- * window. A refused access is not dropped: axil_filter swaps the address
- * for the gutter, so the store lands in the gutter word and the load reads
- * it. SFR_CONFIG bit 6 is wired to nothing (the peripheral filter takes
- * bit 7 too), and bit 7 turns both filters off. SRAM is on the memory side
- * and IFRAM on the peripheral side, each with its own gutter. Core 1 then
- * stores to 0x1100, which is its own RAM at 0x100, and loads from
- * 0x20000000, which no bus decodes and so reads 0.
- *
- * With the SDK driver before the start race fix, core 1 never got there
- * on the chip. bio_init left it stopped in the fetch of its mem_init jump
- * to self at 0x018, and bio_start_cores let it run on for one pclk before
- * the restart reached it: that fetch returned word 0 (the RAM word the host
- * last addressed), so it ran lui x14,0x1 as if at 0x018, pushed x13 from
- * 0x01C and stored x15 to 0x1000, word 0 of its RAM, then trapped on that
- * word after the restart. The driver now starts only cores it left trapped
- * on an ebreak, so this should not happen; the last part still waits at
- * most 500 ms and if core 1 is stuck reports the FIFO level, the core's pc
- * and trap bit and the word it pushed.
+ * BIO DMA filter test
+ * A refused access lands in the gutter word. SRAM and IFRAM each have one.
  */
 
 #include "bao.h"

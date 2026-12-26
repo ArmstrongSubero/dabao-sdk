@@ -2,16 +2,9 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Hardware SHA-256 hash driver for the Baochip-1x SCE.
- *
- * Uses the on-chip hash engine to compute SHA-256 digests.
- * sha256_hash supports messages up to 55 bytes (single block).
- *
- * The streaming calls (sha_stream.c) hash any length with SHA-256 or
- * SHA-512 through a context the caller owns, and compute HMAC over either
- * with the engine's own HMAC functions. Contexts are independent: any
- * number may be used in turn. They need no sha256_init; every call that
- * hashes loads the engine's constants itself.
+ * SHA driver for the Baochip-1x SCE
+ * sha256_hash takes up to 55 bytes. The streaming calls take any length
+ * with SHA-256, SHA-512 or HMAC, and need no sha256_init.
  */
 
 #ifndef _HARDWARE_SHA_H
@@ -34,9 +27,7 @@ extern "C" {
 #define SHA_ERR_STATE       (-2)    /* context not initialised, or already final */
 #define SHA_ERR_TIMEOUT     (-3)    /* the engine did not finish */
 
-/* State shared by every context; treat as opaque. state holds the running
- * hash between engine starts (8 words for SHA-256, 16 for SHA-512), buf
- * the bytes of a block not yet complete. */
+/* Internal state, do not touch */
 typedef struct {
     uint32_t state[16];
     uint8_t  buf[SHA512_BLOCK_SIZE];
@@ -51,29 +42,18 @@ typedef struct { sha2_stream_t s; } sha512_ctx_t;
 typedef struct { sha2_stream_t s; uint32_t key[SHA256_BLOCK_SIZE / 4]; } hmac_sha256_ctx_t;
 typedef struct { sha2_stream_t s; uint32_t key[SHA512_BLOCK_SIZE / 4]; } hmac_sha512_ctx_t;
 
-/*
- * Initialize the SHA-256 hash engine.
- * Loads the H and K constants into the SCE. Must be called once
- * before any sha256_hash calls.
- */
+/* Load the SHA-256 constants, call it before sha256_hash */
 void sha256_init(void);
 
 /*
- * Compute a SHA-256 hash.
- * msg:     input message
- * msg_len: length in bytes (max 55 for single-block)
- * digest:  output buffer (32 bytes)
- *
- * Returns 0 on success, -1 if msg_len > 55.
+ * SHA-256 of up to 55 bytes, digest is 32 bytes.
+ * Returns 0, or -1 if msg_len is over 55.
  */
 int sha256_hash(const uint8_t *msg, uint32_t msg_len, uint8_t *digest);
 
 /*
- * Streaming SHA-256 and SHA-512. init, then update any number of times
- * with any length (0 included), then final, which writes the digest and
- * clears the context. Each returns SHA_OK or a SHA_ERR code; after an
- * error from update or final the context is cleared and must be
- * initialised again.
+ * Streaming hashes, init, update as often as needed, then final.
+ * Returns SHA_OK or a SHA_ERR code. Start again from init after an error.
  */
 int sha256_stream_init(sha256_ctx_t *ctx);
 int sha256_stream_update(sha256_ctx_t *ctx, const uint8_t *data, uint32_t len);
@@ -87,8 +67,7 @@ int sha512_stream_final(sha512_ctx_t *ctx, uint8_t *digest);
 int sha512_hash(const uint8_t *msg, uint32_t msg_len, uint8_t *digest);
 
 /*
- * HMAC-SHA256 and HMAC-SHA512 (RFC 2104) with keys of any length. The one
- * call form, or init with the key, update, final. mac is 32 or 64 bytes;
+ * HMAC with keys of any length, mac is 32 or 64 bytes.
  * final clears the context and the key.
  */
 int hmac_sha256(const uint8_t *key, uint32_t key_len, const uint8_t *msg, uint32_t msg_len,

@@ -98,8 +98,7 @@ int aes_set_key(const uint8_t *key, uint32_t key_len)
 /** @brief Encrypt or decrypt data in one of the block cipher modes. */
 #define AES_SEG_BYTES 256u
 
-/* OPT3 (optltx) bit 5: the CTR increment acts on counter word 3, the last
- * four bytes of the counter block (aes.sv crtopt1). */
+/* CTR counts in the last four bytes of the counter block */
 #define AES_OPT3_CTR_WORD3 (1u << 5)
 
 static int s_aes_crypt(const uint8_t *in, uint8_t *out, uint32_t len, uint8_t func, uint32_t mode)
@@ -109,9 +108,7 @@ static int s_aes_crypt(const uint8_t *in, uint8_t *out, uint32_t len, uint8_t fu
         return -1;
     }
 
-    /* The SCE input and output segments are 256 bytes each, so longer
-     * buffers go through in 256 byte pieces. The engine keeps the chaining
-     * value in the IV words between pieces. */
+    /* SCE segments are 256 bytes, so send longer buffers in pieces */
     while (len > 0) {
         uint32_t chunk = (len > AES_SEG_BYTES) ? AES_SEG_BYTES : len;
 

@@ -1,14 +1,9 @@
 /*
- * bao_mmu_stubs.S: supervisor side of the BAO_MMU machine mode services
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * One stub per line of bao_mmu_services.h, under the SDK function's own
- * name. The caller's arguments are already in a0 to a7, so a stub only
- * loads its service number into t0 and executes ecall; machine mode
- * returns the result in a0. t0 is a temporary in the calling convention,
- * so nothing has to be saved.
+ * Stubs for the services in bao_mmu_services.h
+ * Each one puts its number in t0 and does an ecall.
  */
 
 #include "bao_mmu_services.h"

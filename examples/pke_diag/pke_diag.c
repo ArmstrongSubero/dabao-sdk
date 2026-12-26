@@ -1,7 +1,8 @@
 /*
- * pke_diag.c: run single PKE operations and print the SCE status registers
+ * pke_diag.c
+ * Run single PKE operations and print the SCE status registers
  *
- * Wiring:
+ * Wiring
  *   PB14 --> USB serial RX
  */
 

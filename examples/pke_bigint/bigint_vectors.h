@@ -1,9 +1,6 @@
 /*
- * bigint_vectors.h: expected answers for pke_bigint.c
- *
- * Generated with Python from a fixed seed. Every value is a little endian
- * array of 32 bit words. The 1024 bit modulus is the product of two 512
- * bit primes, with e = 65537 and d its private exponent.
+ * bigint_vectors.h
+ * Test vectors, little endian 32 bit words
  */
 
 static const uint32_t RSA_N[32] = {

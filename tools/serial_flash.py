@@ -11,41 +11,12 @@ Modes:
   --icsp           DTR reset via serial adapter, flash via USB CDC (two ports)
   --icsp-single    DTR reset and flash over the same adapter (one port, no USB)
 
-This follows the Rovari Studio flash path (flash_mixin.py) exactly.
+Each block waits for its ack, boot1 must be idle while it writes RRAM.
+bootwait is a one way counter, so it only changes when it has to.
+boot0 and boot1 are hashed before and after, a change stops the flash.
+An image outside 0x60060000 to 0x60160000 is refused.
 
-Why it is written this way
-
-  1. The RRAM controller stages a write and commits it to the last address
-     touched. boot1 programs RRAM with its USB and UART interrupts live, and
-     those handlers execute from RRAM, so traffic arriving during a commit is
-     the hazard. Each block is therefore sent in one write and acknowledged
-     ("Wrote 256 to 0x60060000") before the next is sent. The wire is idle
-     while boot1 programs the page, and a block that is not acknowledged, or
-     is acknowledged for the wrong address or length, stops the flash.
-
-  2. bootwait is not a flag. In the boot chain it is a ONE WAY COUNTER and
-     every change spends an increment that can never be undone. It is read
-     with 'bootwait check' first and only changed when it differs from the
-     wanted state. An unreadable state is left alone.
-
-  3. Every UF2 record is checked before a byte is sent. Anything below
-     0x60060000 (boot0, boot1) or past 0x60160000 (runtime storage) refuses
-     the whole image.
-
-  4. Before the first block, boot1's 'audit' is run to read SHA-512 hashes of
-     all of boot0 and boot1. After the last block it is run again. If either
-     hash changed, the flash stops with the board still in the REPL: no
-     reset, no bootwait change, no boot. audit only reads.
-
-  5. When bootwait is on and the board is on USB CDC, the board is reset and
-     the script waits for boot1 to enumerate and answer again. That proves
-     boot0 and boot1 survived the flash while the REPL is still there to
-     recover with. bootwait is only disabled after that check passes.
-
-Every bootwait change and read is appended to ~/.rovari_flash.log, the same
-journal Rovari Studio writes.
-
-Source: bao1x-boot/boot1/src/repl.rs
+bootwait changes are logged to ~/.rovari_flash.log.
 """
 
 import os

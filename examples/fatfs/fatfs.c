@@ -1,10 +1,8 @@
 /*
- * fatfs.c - FatFS filesystem on SPI SD card
+ * fatfs.c
+ * FatFS on an SPI SD card, lists the root and writes a test file
  *
- * Mounts a FAT32 SD card, lists the root directory, writes a test file,
- * and reads it back. Uses FatFS through the diskio.c SPI driver.
- *
- * Wiring (SPI SD breakout to Dabao header):
+ * Wiring
  *   SD CLK  -> PC0 (header pin 14)
  *   SD MOSI -> PC1 (header pin 12)
  *   SD MISO -> PC2 (header pin 11)

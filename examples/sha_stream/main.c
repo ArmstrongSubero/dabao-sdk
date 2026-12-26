@@ -1,33 +1,9 @@
 /*
- * main.c: streaming SHA-256 and SHA-512 on the SCE hash engine for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Drives the streaming calls of the SDK SHA driver (sha_stream.c), which
- * run the engine's SHA-256 and SHA-512 functions block by block and keep
- * the running state in a context the caller owns.
- *
- * Test vectors: NIST FIPS 180-2 appendices B and C, also in the NIST
- * CSRC "Examples with intermediate values" for SHA-256 and SHA-512: the
- * empty message, "abc", the 448 bit message abcdbcde...nopq, the 896 bit
- * message abcdefgh...nopqrstu and one million "a". The digests below are
- * those published values.
- *
- * Checks, each line ending in PASS or FAIL:
- *   every vector through init, one update and final, and through
- *   sha512_hash for SHA-512, and the old sha256_hash on the short ones;
- *   one million "a" fed in uneven pieces (0, 1, 63, 64, 65 ... 4096
- *   bytes), SHA-256 and SHA-512 at the same time with their updates in
- *   turn, so each context's state goes through the engine between the
- *   other's blocks;
- *   two SHA-256 contexts fed a byte at a time in turn, with sha256_init
- *   run in the middle (it loads only the SHA-256 constants);
- *   the 896 bit message split at every point into two updates and at
- *   many points into three;
- *   a 600 byte message split at every point against the one call result;
- *   the return codes for a NULL buffer, a zero length and a finished
- *   context.
+ * Streaming SHA-256 and SHA-512 against the FIPS 180-2 vectors
+ * Also checks split updates and two contexts used in turn.
  */
 
 #include "bao.h"

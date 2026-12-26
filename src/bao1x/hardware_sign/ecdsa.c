@@ -2,21 +2,8 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * ECDSA for the Baochip-1x on P-256, secp256k1 and P-384, with the RFC 6979
- * deterministic nonce.
- *
- * Written from SEC 1 version 2 section 4.1 (signing and verifying), RFC
- * 6979 section 3.2 (the nonce from HMAC_DRBG) and the curve parameters of
- * SEC 2 version 2 (secp256k1, secp256r1, secp384r1), on top of the PKE
- * driver (points and modular arithmetic) and the SHA driver (hashes and
- * HMAC). No register is touched here.
- *
- * The three curves have cofactor 1 and orders n of exactly 256 and 384
- * bits, so qlen is a whole number of bytes and bits2int of a string is its
- * first qlen / 8 bytes. p is above n and below 2n on all three, so a
- * coordinate reduces mod n with one subtraction.
- *
- * Nothing here is constant time.
+ * ECDSA on P-256, secp256k1 and P-384 with the RFC 6979 nonce
+ * Uses the PKE and SHA drivers. Not constant time.
  */
 
 #include "bao/platform.h"
@@ -25,8 +12,7 @@
 #include "hardware/sign.h"
 #include "sign_bn.h"
 
-/* Curve parameters (SEC 2 version 2), little endian words. G comes from
- * the PKE driver (pke_ecc_base_point), whose tables agree with SEC 2. */
+/* Curve parameters from SEC 2, little endian words */
 
 static const uint32_t P256_P[8] = {
     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0x00000000,
@@ -88,9 +74,7 @@ static const ec_t s_ec[] = {
 #define EC_MAX_WORDS   12u
 #define EC_MAX_BYTES   48u
 #define HASH_MAX_BYTES 64u
-/* RFC 6979 asks for a new candidate until one works; the chance that even
- * the second is needed is about 2^-128, so this bound is never reached by
- * a working engine. */
+/* Bound for the nonce loop, one try is nearly always enough */
 #define RFC6979_TRIES  16u
 
 static const ec_t *ec_find(pke_curve_t id)
@@ -110,12 +94,7 @@ uint32_t ecdsa_key_size(pke_curve_t curve)
 
 #define TRY(x) do { rc = (x); if (rc != SIGN_OK) goto done; } while (0)
 
-/*
- * Public key check (SEC 1 3.2.2.1 for cofactor 1): x and y below p, not
- * the all zero encoding, and y^2 = x^3 + a x + b mod p. With cofactor 1
- * every point on the curve other than infinity has order n, so n Q need
- * not be checked.
- */
+/* Check that a public key is on the curve and not infinity */
 static int check_point(const ec_t *ec, const uint32_t *q)
 {
     const uint32_t w = ec->words;
@@ -142,11 +121,7 @@ done:
     return rc;
 }
 
-/*
- * bits2octets of RFC 6979 2.3.4 as a number: bits2int(h) (the first qlen
- * bits of the hash, or all of it when shorter) reduced mod n. It is also
- * the e of ECDSA (SEC 1 4.1.3 step 5), which is the same value.
- */
+/* bits2octets from RFC 6979 2.3.4, the hash as a number mod n */
 static void hash_to_e(const ec_t *ec, const uint8_t *hash, uint32_t hash_len, uint32_t *e)
 {
     const uint32_t qb = 4u * ec->words;
@@ -215,10 +190,8 @@ static int drbg_rekey(drbg_t *g, sign_hash_t h, uint32_t hlen, uint8_t sep,
 }
 
 /*
- * Sign the reduced hash e with the private key d. RFC 6979 3.2 gives k;
- * SEC 1 4.1.3 gives r = x(kG) mod n and s = k^-1 (e + r d) mod n. A k
- * that is 0 or not below n, or that gives r or s of 0, is replaced by the
- * next candidate (3.2 step h.3).
+ * Sign the reduced hash e with d, SEC 1 4.1.3.
+ * Tries the next k when k, r or s is not usable.
  */
 static int sign_core(const ec_t *ec, const uint32_t *d, sign_hash_t nh,
                      const uint32_t *e, uint8_t *sig)
@@ -292,11 +265,8 @@ done:
 }
 
 /*
- * SEC 1 4.1.4: w = s^-1, u1 = e w, u2 = r w, R = u1 G + u2 Q, valid when
- * x(R) mod n = r. u2 is never 0 (r and w are not). u1 is 0 when e is, and
- * then R is u2 Q alone. When u1 G and u2 Q have the same x and opposite
- * y the sum is the point at infinity and the signature is rejected; this
- * is found here so the PKE never has to add a point to its negative.
+ * Verify, SEC 1 4.1.4. A sum at infinity is rejected here, since the PKE
+ * cannot add a point to its negative.
  */
 static int verify_core(const ec_t *ec, const uint8_t *pub, const uint32_t *e,
                        const uint8_t *sig)

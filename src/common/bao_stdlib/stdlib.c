@@ -12,14 +12,8 @@
 #include "sevs_runtime.h"
 
 /*
- * The compiler emits calls to memcpy and memset when optimizing
- * array initializers and struct copies, so the SDK provides them.
- *
- * At -O2 and above GCC recognises these byte loops as memcpy and memset
- * and replaces them with calls to memcpy and memset, so each function
- * calls itself until the stack runs out of SRAM. The optimize attribute
- * turns that off for these bodies at every optimisation level. memcmp
- * carries it too because it has the same shape.
+ * Fix for -O2, where GCC turned these loops into calls to themselves and
+ * the stack ran out of SRAM. Keep the attribute.
  */
 __attribute__((weak, optimize("no-tree-loop-distribute-patterns")))
 void *memcpy(void *dst, const void *src, size_t n)
@@ -76,22 +70,12 @@ void setup_default_uart(void)
 
 void bao_init(void)
 {
-     /*
-     * First, before any peripheral is touched. boot1 hands over with
-     * its own event sources live and pending bits set, and nothing else
-     * in this SDK will ever clear them.
-     */
+     /* First, before any peripheral is used */
      bao_events_clear();
 
     /*
-     * boot0/boot1 have already configured:
-     *   - PLL at about 696 MHz, aclk (CPU) and fclk (BIO) at half of it
-     *   - SRAM bank 0 write wait state
-     *   - Clock gates: SCE, BIO, USB device and mesh on, MDMA, mailbox
-     *     and QFC off (bao1x-hal clocks.rs)
-     *   - UART2 at 1 Mbaud
-     *
-     * We just reconfigure UART2 for 115200 and set up the tick timer.
+     * boot1 has set the PLL, clock gates and UART2 at 1 Mbaud.
+     * Set UART2 to 115200 and start the tick timer.
      */
     setup_default_uart();
 
@@ -99,11 +83,7 @@ void bao_init(void)
     delay_ms(0);
 }
 
-/*
- * Default trap handler.
- * On an exception (not an interrupt), turn on PB1 as a fault indicator
- * and halt. This provides visible feedback that something went wrong.
- */
+/* Default trap handler, turns on PB1 and halts on an exception */
 __attribute__((weak)) void trap_dispatch(void)
 {
     uint32_t mcause;

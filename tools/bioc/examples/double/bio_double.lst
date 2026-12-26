@@ -1,0 +1,9 @@
+bio_double: 7 words, 28 of 4096 bytes
+
+000  00001137  lui x2,0x1
+004  008000EF  jal x1,c
+008  0000006F  jal x0,8
+00C  00080793  addi x15,x16,0
+010  00179793  slli x15,x15,0x1
+014  00078893  addi x17,x15,0
+018  FF5FF06F  jal x0,c

@@ -1,23 +1,10 @@
 /*
- * wdt.c - Watchdog timer demo
+ * wdt.c
+ * Feed the watchdog for 10 cycles, then stop and let it reset the chip
  *
- * The watchdog counts down from a loaded value. If the counter
- * reaches zero before your code feeds it, the chip resets.
- *
- * This demo starts with a large load value to observe the countdown
- * speed, feeds the watchdog for 10 cycles, then stops feeding.
- * The chip will reset and you'll see the banner print again.
- *
- * Wiring:
+ * Wiring
  *   PB1 (header pin 29) --> LED --> 330R --> GND
  *   PB14 --> USB-serial RX
- */
-
-/*
- * WDT clock is derived from the core clock via the fdpclk divider.
- * Empirically measured at ~11.4 MHz on Dabao hardware.
- * wdt_start() timeouts are approximate. For precise timing,
- * use wdt_start_raw() with a calibrated counter value.
  */
 
 #include "bao.h"

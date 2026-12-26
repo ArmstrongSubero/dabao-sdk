@@ -2,31 +2,14 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * bao_bio.h - BIO Coprocessor Driver for Baochip-1x
+ * BIO coprocessor driver for the Baochip-1x
+ * Four PicoRV32 cores (RV32EMC) at up to 700 MHz
  *
- * Bare metal C driver for the BIO (Bao I/O) coprocessor.
- * The BIO is a cluster of four PicoRV32 RISC-V cores (RV32-EMC)
- * running at up to 700 MHz, dedicated to I/O tasks.
- *
- * This header provides:
- *   - Memory-mapped register definitions for the BIO_BDMA block
- *   - IMEM base addresses for loading code into each core
- *   - IOX registers needed for BIO pin muxing
- *   - Inline functions for FIFO and event hot-path operations
- *   - Types and enums for the driver API
- *
- * Register addresses derived from:
- *   - bao1x_peri.h (auto-generated from RTL)
- *   - baochip-1x/rtl/modules/bio_bdma/rtl/bio.sv
- *   - bao1x-hal/src/bio_hw.rs (Rust HAL reference)
- *
- * Usage:
- *   #include "hardware/bio.h"
- *   bio_init(700000000);       // call once at startup with fclk in Hz
+ *   bio_init(700000000);
  *   bio_load_code(0, code, len);
  *   bio_set_target_freq(0, 1000000);
- *   bio_map_pin(3);            // map BIO3 (PB3) to BIO
- *   bio_start_cores(0x1);      // start core 0
+ *   bio_map_pin(3);            // BIO3 is PB3
+ *   bio_start_cores(0x1);
  */
 
 #ifndef _HARDWARE_BIO_H
@@ -38,9 +21,7 @@
 extern "C" {
 #endif
 
-/* ========================================================================== */
-/*                          BIO_BDMA Register Block                            */
-/* ========================================================================== */
+/* BIO_BDMA Register Block */
 
 #define BIO_BDMA_BASE           0x50124000UL
 
@@ -134,9 +115,7 @@ extern "C" {
 #define BIO_SFR_FILTER_BOUNDS_3 (*(volatile uint32_t *)(BIO_BDMA_BASE + 0xFC))
 
 
-/* ========================================================================== */
-/*                     SFR_CTRL Field Helpers                                  */
-/* ========================================================================== */
+/* SFR_CTRL Field Helpers */
 
 /* SFR_CTRL: bits [3:0] = EN, [7:4] = RESTART, [11:8] = CLKDIV_RESTART */
 #define BIO_CTRL_EN(core)               (1U << (core))
@@ -150,9 +129,7 @@ extern "C" {
 #define BIO_CTRL_START_ALL      0xFFF
 
 
-/* ========================================================================== */
-/*                     SFR_CONFIG Field Helpers                                */
-/* ========================================================================== */
+/* SFR_CONFIG Field Helpers */
 
 #define BIO_CONFIG_SNAP_OUT_WHICH(core) ((core) & 0x3)
 #define BIO_CONFIG_SNAP_OUT_EN          (1U << 2)
@@ -163,26 +140,19 @@ extern "C" {
 #define BIO_CONFIG_CLOCKING_MODE(m)     (((m) & 0x3) << 8)
 
 
-/* ========================================================================== */
-/*                     SFR_QDIV Encoding                                       */
-/* ========================================================================== */
+/* SFR_QDIV Encoding */
 
 /*
- * SFR_QDIV register format:
- *   [31:16] = div_int    (integer part, 0-65535)
- *   [15:8]  = div_frac   (fractional part, 0-255)
- *   [7:0]   = unused     (write 0)
- *
- * Output frequency = fclk / (div_int + div_frac / 256)
- * If div_int == 0 and div_frac == 0, quantum fires every fclk cycle.
+ * SFR_QDIV, output is fclk / (div_int + div_frac / 256)
+ *   [31:16] div_int
+ *   [15:8]  div_frac
+ * Zero for both fires on every fclk cycle.
  */
 #define BIO_QDIV(div_int, div_frac) \
     (((uint32_t)(div_int) << 16) | ((uint32_t)(div_frac) << 8))
 
 
-/* ========================================================================== */
-/*                     SFR_EXTCLOCK Field Helpers                              */
-/* ========================================================================== */
+/* SFR_EXTCLOCK Field Helpers */
 
 #define BIO_EXTCLK_USE(core)            (1U << (core))
 #define BIO_EXTCLK_GPIO_0(pin)          (((pin) & 0x1F) << 4)
@@ -191,9 +161,7 @@ extern "C" {
 #define BIO_EXTCLK_GPIO_3(pin)          (((pin) & 0x1F) << 19)
 
 
-/* ========================================================================== */
-/*                     Instruction Memory                                      */
-/* ========================================================================== */
+/* Instruction Memory */
 
 #define BIO_IMEM0_BASE          0x50125000UL
 #define BIO_IMEM1_BASE          0x50126000UL
@@ -212,25 +180,16 @@ static inline volatile uint32_t *bio_imem(uint32_t core)
 }
 
 
-/* ========================================================================== */
-/*                     FIFO Page Aliases                                       */
-/* ========================================================================== */
+/* FIFO Page Aliases */
 
-/*
- * Each FIFO has a page-aliased register set that can be mapped into
- * a separate address space (used by Xous for per-process FIFO access).
- * In bare metal, you can use either the main SFR_TXF/RXF registers
- * or these aliases; they point to the same hardware.
- */
+/* Page aliases of the FIFO registers, same hardware as SFR_TXF and SFR_RXF */
 #define BIO_FIFO0_BASE          0x50129000UL
 #define BIO_FIFO1_BASE          0x5012A000UL
 #define BIO_FIFO2_BASE          0x5012B000UL
 #define BIO_FIFO3_BASE          0x5012C000UL
 
 
-/* ========================================================================== */
-/*                     IOX Registers for BIO Pin Muxing                        */
-/* ========================================================================== */
+/* IOX Registers for BIO Pin Muxing */
 
 #define IOX_BASE                0x5012F000UL
 
@@ -250,34 +209,22 @@ static inline volatile uint32_t *bio_imem(uint32_t core)
 #define IOX_FUNC_AF3            0x03
 
 
-/* ========================================================================== */
-/*                     SFR_DBG Field Helpers                                   */
-/* ========================================================================== */
+/* SFR_DBG Field Helpers */
 
 #define BIO_DBG_PC(val)         ((val) & 0xFFF)
 #define BIO_DBG_TRAP(val)       (((val) >> 12) & 1)
 
 
-/* ========================================================================== */
-/*                     SFR_CFGINFO Expected Values                             */
-/* ========================================================================== */
+/* SFR_CFGINFO Expected Values */
 
 #define BIO_CFGINFO_VERSION     8
 #define BIO_CFGINFO_CORES       4
 #define BIO_CFGINFO_RAM_SIZE    4096
 
 
-/* ========================================================================== */
-/*                     FIFO Level Helpers                                      */
-/* ========================================================================== */
+/* FIFO Level Helpers */
 
-/*
- * SFR_FLEVEL: 4 bits per FIFO, reports current fill level (0-8).
- *   [3:0]   = FIFO 0
- *   [7:4]   = FIFO 1
- *   [11:8]  = FIFO 2
- *   [15:12] = FIFO 3
- */
+/* SFR_FLEVEL, fill level of FIFO 0 to 3, 4 bits per FIFO */
 #define BIO_FIFO_DEPTH          8
 
 static inline uint32_t bio_fifo_level(uint32_t fifo)
@@ -296,14 +243,11 @@ static inline int bio_fifo_full(uint32_t fifo)
 }
 
 
-/* ========================================================================== */
-/*                     Inline FIFO Push/Pop                                    */
-/* ========================================================================== */
+/* Inline FIFO Push/Pop */
 
 /*
- * IMPORTANT: Host writes to a full FIFO are silently dropped.
- *            Host reads from an empty FIFO return the last value.
- *            Check levels with bio_fifo_level() if you need reliability.
+ * A push to a full FIFO is dropped and a pop from an empty one returns
+ * the last value. Check bio_fifo_level() first.
  */
 
 static inline void bio_fifo_push(uint32_t fifo, uint32_t value)
@@ -330,9 +274,7 @@ static inline uint32_t bio_pop_fifo2(void) { return BIO_SFR_RXF2; }
 static inline uint32_t bio_pop_fifo3(void) { return BIO_SFR_RXF3; }
 
 
-/* ========================================================================== */
-/*                     Inline Event Helpers                                    */
-/* ========================================================================== */
+/* Inline Event Helpers */
 
 static inline void bio_event_set(uint32_t bits)
 {
@@ -350,16 +292,11 @@ static inline uint32_t bio_event_status(void)
 }
 
 
-/* ========================================================================== */
-/*                     Inline Debug Helpers                                    */
-/* ========================================================================== */
+/* Inline Debug Helpers */
 
 /*
- * bio_core_pc and bio_core_trapped read a core's debug register. Every SDK
- * stop parks the core on an ebreak at pc 0, so after bio_stop_cores,
- * bio_stop_all, bio_load_code or bio_init a stopped core reads trapped with
- * pc 0. To see where a program faulted, read these while the core is still
- * running, before stopping it.
+ * Read a core's pc and trap bit. Stopped cores read as trapped at pc 0,
+ * so look while the core is still running.
  */
 static inline uint32_t bio_core_pc(uint32_t core)
 {
@@ -374,213 +311,90 @@ static inline int bio_core_trapped(uint32_t core)
 }
 
 
-/* ========================================================================== */
-/*                     Two-instruction BIO Halt Word                           */
-/* ========================================================================== */
+/* Two-instruction BIO Halt Word */
 
-/*
- * 0xA001A001 = two compressed "j ." (jump-to-self) instructions.
- * Used to fill unused IMEM so cores safely halt instead of running garbage.
- */
+/* Two compressed jumps to self, fills unused IMEM */
 #define BIO_HALT_WORD           0xA001A001UL
 
 
-/* ========================================================================== */
-/*                     Driver API (implemented in bao_bio.c)                   */
-/* ========================================================================== */
+/* Driver API (implemented in bao_bio.c) */
 
 /*
- * bio_init - Full BIO initialization.
- *
- * Stops all cores, sets clocking mode to isochronous, fills all IMEM
- * with halt instructions, drains FIFOs, and clears all configuration.
- * Call once at startup before using any other BIO function.
- *
- * Every core is left trapped on an ebreak ("parked"), so that the first
- * bio_start_cores runs nothing but the program loaded into the core.
- *
- * @fclk_hz: The BIO core clock frequency in Hz (typically 700000000).
- *           Used for clock divider calculations.
- *
- * Returns 0 on success, -1 if CFGINFO readback looks wrong.
+ * Set up the BIO, call it once before the rest.
+ * fclk_hz is the BIO clock, normally 700000000.
+ * Returns 0, or -1 if CFGINFO looks wrong.
  */
 int bio_init(uint32_t fclk_hz);
 
 /*
- * bio_load_code - Load machine code into a BIO core's instruction memory.
- *
- * The target core must be stopped before calling this. If core 0 is the
- * target, all cores must be stopped (core 0's IMEM port is shared with
- * the host write path).
- *
- * Before writing, the core is parked (left trapped, see bio_stop_cores),
- * so a core stopped by a plain SFR_CTRL write is safe to start afterwards
- * too. This briefly enables the core and restarts it; the FIFO with its
- * number keeps its words.
- *
- * @core: Core number (0-3).
- * @code: Pointer to the machine code bytes.
- * @len:  Length in bytes. Must be <= 4096.
- *
- * Returns 0 on success, -1 on verification failure.
+ * Load machine code into a stopped core, up to 4096 bytes.
+ * Stop all cores to load core 0.
+ * Returns 0, or -1 if the readback fails.
  */
 int bio_load_code(uint32_t core, const uint8_t *code, uint32_t len);
 
 /*
- * bio_load_code_words - Load pre-assembled 32-bit words into IMEM.
- *
- * Convenience function for loading code already in uint32_t form.
- * Same requirements as bio_load_code regarding core state.
- *
- * @core:      Core number (0-3).
- * @words:     Pointer to the machine code words.
- * @num_words: Number of 32-bit words.
- *
- * Returns 0 on success, -1 on verification failure.
+ * Same as bio_load_code for 32 bit words.
+ * Returns 0, or -1 if the readback fails.
  */
 int bio_load_code_words(uint32_t core, const uint32_t *words, uint32_t num_words);
 
-/*
- * bio_set_divider - Set a core's quantum clock divider directly.
- *
- * @core:     Core number (0-3).
- * @div_int:  Integer part of divider (0-65535).
- * @div_frac: Fractional part (0-255). Use 0 for jitter-free operation.
- */
+/* Set the quantum divider. Use div_frac 0 to avoid jitter. */
 void bio_set_divider(uint32_t core, uint16_t div_int, uint8_t div_frac);
 
 /*
- * bio_set_target_freq - Set a core's quantum to approximate a target frequency.
- *
- * Computes the best integer divider for the current fclk. For jitter-free
- * output, only integer dividers are used (no fractional component).
- *
- * @core:      Core number (0-3).
- * @target_hz: Desired quantum frequency in Hz.
- *
- * Returns the actual achieved frequency in Hz.
+ * Set the quantum close to target_hz with a whole divider.
+ * Returns the frequency it got.
  */
 uint32_t bio_set_target_freq(uint32_t core, uint32_t target_hz);
 
-/*
- * bio_set_extclk - Configure a core to use an external GPIO pin as quantum.
- *
- * The quantum will fire on the rising edge of the specified BIO pin.
- * This disables the internal clock divider for that core.
- *
- * @core:    Core number (0-3).
- * @bio_pin: BIO pin number (0-31) to use as clock source.
- */
+/* Use the rising edge of a BIO pin (0 to 31) as the quantum */
 void bio_set_extclk(uint32_t core, uint32_t bio_pin);
 
-/*
- * bio_clear_extclk - Switch a core back to internal clock divider.
- *
- * @core: Core number (0-3).
- */
+/* Go back to the internal divider */
 void bio_clear_extclk(uint32_t core);
 
 /*
- * bio_start_cores - Start one or more BIO cores.
- *
- * Each bit in the mask corresponds to a core. Setting a bit enables,
- * restarts, and resets the clock divider for that core. Cores started
- * in the same call will have their dividers in lock step. A started core
- * begins at pc 0 of its program with its FIFO (the one with its number)
- * cleared. Every other running core is stopped, as before.
- *
- * Running cores are first stopped and parked (see bio_stop_cores), and
- * the start write is followed by six pclk of APB reads, so when this
- * returns the cores are out of reset and their FIFOs take pushes.
- *
- * @core_mask: Bitmask of cores to start (e.g., 0x3 for cores 0 and 1).
+ * Start the cores in core_mask from pc 0 with empty FIFOs.
+ * Dividers start in step. Other running cores stop.
  */
 void bio_start_cores(uint32_t core_mask);
 
 /*
- * bio_stop_cores - Stop one or more BIO cores.
- *
- * Each stopped core is then parked: it is briefly enabled with word 0 of
- * its IMEM set to ebreak and restarted, so it ends trapped, and its IMEM,
- * divider, external clock setting and the words in the FIFO with its
- * number are put back. The program it was running may run on for about
- * one pclk (some tens of ns) before it stops, with whatever effect that
- * has on pins, events and other FIFOs. While a core is parked its FIFO is
- * emptied and refilled, so other running cores should not be using that
- * FIFO at the time, and FIFO level events may pass through other levels.
- * This usually takes a few microseconds; if the first try does not trap the core, a second one
- * fills its whole IMEM with ebreak (about 70 us). A trapped core does
- * nothing until the reset of the next start, so that start cannot run
- * anything stale.
- *
- * @core_mask: Bitmask of cores to stop.
+ * Stop the cores in core_mask, IMEM and settings are kept.
+ * Keep other cores off a stopping core's FIFO.
  */
 void bio_stop_cores(uint32_t core_mask);
 
-/*
- * bio_stop_all - Stop all BIO cores immediately, then park them as
- * bio_stop_cores does.
- */
+/* Stop and park all cores */
 void bio_stop_all(void);
 
 /*
- * bio_map_pin - Map a BIO channel to its physical pin.
- *
- * Sets the pin's alternate function to AF1 and enables the BIO mux
- * in SFR_PIOSEL. After this call, the BIO controls the pin.
- *
- * BIO 0-15  = PB0-PB15
- * BIO 16-31 = PC0-PC15
- *
- * @bio_pin: BIO channel number (0-31).
+ * Give a pin to the BIO. BIO 0 to 15 is PB0 to PB15, 16 to 31 is PC0 to PC15.
  */
 void bio_map_pin(uint32_t bio_pin);
 
-/*
- * bio_unmap_pin - Release a BIO channel back to GPIO.
- *
- * Clears the SFR_PIOSEL bit and sets the pin back to GPIO function.
- *
- * @bio_pin: BIO channel number (0-31).
- */
+/* Give a pin back to GPIO */
 void bio_unmap_pin(uint32_t bio_pin);
 
-/*
- * bio_map_pins_mask - Map multiple BIO channels at once.
- *
- * @mask: Bitmask where bit N = 1 maps BIO channel N.
- */
+/* Map each BIO pin set in mask */
 void bio_map_pins_mask(uint32_t mask);
 
-/*
- * bio_fifo_drain - Drain a FIFO by reading and discarding all entries.
- *
- * @fifo: FIFO number (0-3).
- */
+/* Empty a FIFO */
 void bio_fifo_drain(uint32_t fifo);
 
-/*
- * bio_fifo_drain_all - Drain all four FIFOs.
- */
+/* Empty all four FIFOs */
 void bio_fifo_drain_all(void);
 
-/*
- * bio_get_version - Read the hardware version from SFR_CFGINFO.
- *
- * Returns the version byte (expected: 8 for Baochip-1x).
- */
+/* Hardware version, 8 on the Baochip-1x */
 uint32_t bio_get_version(void);
 
-/*
- * bio_get_fclk - Returns the fclk value passed to bio_init().
- */
+/* The clock passed to bio_init() */
 uint32_t bio_get_fclk(void);
 
 /*
- * bio_allow_range: open one BIO DMA whitelist window (0 to 3) so BIO cores
- * can load and store within [addr, addr + len). The hardware compares in
- * 4 KB pages, so the window is rounded out to page boundaries. Returns 0 on
- * success, -1 on a bad window index or zero length.
+ * Open DMA window 0 to 3 for [addr, addr + len), in 4 KB pages.
+ * Returns 0, or -1 on a bad window or length.
  */
 int bio_allow_range(uint32_t window, uint32_t addr, uint32_t len);
 

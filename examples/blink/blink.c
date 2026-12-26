@@ -1,10 +1,9 @@
 /*
- * blink.c - LED blink on PB1
+ * blink.c
+ * Blink an LED on PB1 at 1 Hz
  *
- * The simplest Dabao program. Blinks an LED connected to PB1 at 1 Hz.
- *
- * Wiring:
- *   PB1 (header pin 29) --> LED anode --> 330 ohm resistor --> GND
+ * Wiring
+ *   PB1 (header pin 29) --> LED --> 330R --> GND
  */
 
 #include "bao.h"

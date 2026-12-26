@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Usage: python3 sweep_examples.py [glob of ELF files]
+"""
+sweep_examples.py
+Run every built example in the model for a limited number of instructions
+Anything that stops early is a finding.
 
-Run every built example under the Baochip-1x watchers for a
-bounded number of instructions. Budget exhaustion is fine (examples loop
-forever); any other stop is a finding."""
+Usage:
+  python3 sweep_examples.py [glob of ELF files]
+"""
 import glob, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from baochip_emu import BaochipRig

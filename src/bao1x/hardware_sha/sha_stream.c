@@ -2,38 +2,13 @@
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Streaming SHA-256 and SHA-512, and HMAC over both, on the Baochip-1x SCE
- * hash engine.
+ * Streaming SHA-256, SHA-512 and HMAC on the SCE hash engine
  *
- * How the engine keeps its state (combohasha.sv and hashcore.sv in the
- * Baochip-1x RTL):
- *
- *  - The engine has its own RAM that the CPU cannot reach. HASH_FUNC_INIT
- *    copies SCE RAM words 0 to 427 into it, and the cores take their H
- *    and K constants from there. This driver writes the SHA-256 and the
- *    SHA-512 constants (words 0 to 247) and runs INIT before every call
- *    that hashes, so whatever ran on the engine in between (sha256_init,
- *    which loads only the SHA-256 words, or anything else) cannot leave it
- *    with the wrong constants.
- *  - Between two starts the running state lives in the HOUT segment: a
- *    start without HASH_OPT2_IFSTART loads it from HOUT (LD_ST), and every
- *    start writes the new state back to HOUT. While SCEMODE is 0 the
- *    segment access rules are off (sce.sv 370), so the CPU can write HOUT.
- *    Each context keeps its own copy of the state and puts it back into
- *    HOUT before it continues, so any number of contexts can be used in
- *    turn.
- *  - The engine never pads a message. HMAC pass 1 hashes the key block
- *    XOR 0x36 and then whole message blocks, so the driver pads the last
- *    block itself with the length of the key block plus the message. Pass
- *    2 hashes the key block XOR 0x5C and the inner hash with the padding
- *    the engine adds itself (combohasha.sv 874 to 879). A key longer than
- *    one block is hashed first with the key hash function, which leaves
- *    the hash in the KEY segment. Both functions take any number of
- *    blocks and continue across starts, so the engine's own HMAC covers
- *    every key and message length.
- *
- * Register sequences cross checked against the CrossBar Daric SDK
- * (drivers/Src/sce/hash.c, Apache 2.0). No dynamic memory.
+ * INIT runs before each hash, since other calls change the constants.
+ * Each context keeps its own state and loads it into HOUT, so contexts can
+ * be used in turn.
+ * Checked against the CrossBar Daric SDK (drivers/Src/sce/hash.c,
+ * Apache 2.0).
  */
 
 #include "hardware/sha.h"
@@ -78,12 +53,7 @@ static const s_alg_t s_algs[3] = {
      HASH_FUNC_HMAC512_PASS1, HASH_FUNC_HMAC512_PASS2},
 };
 
-/*
- * The constants in the order HASH_FUNC_INIT puts them in the engine RAM
- * (hash_pkg.sv: SHA-256 H at 0, K at 8, SHA-512 H at 72, K at 88). A 64
- * bit constant is two words, the high half first. FIPS 180-4 sections
- * 4.2.2, 4.2.3, 5.3.3 and 5.3.5.
- */
+/* SHA-256 H and K, then SHA-512 H and K, high word first (FIPS 180-4) */
 static const uint32_t s_sha2_const[SHA2_CONST_WORDS] = {
     /* SHA-256 H */
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
@@ -341,9 +311,7 @@ static int s_update(sha2_stream_t *s, uint32_t hmac, const uint8_t *data, uint32
 }
 
 /**
- * @brief Pad and hash the last block or two. extra is the number of bytes
- *        hashed before the message (one block for the HMAC inner hash).
- *        Leaves the final state in s->state.
+ * @brief Pad and hash the last block. extra is bytes hashed before the message.
  */
 static int s_finish(sha2_stream_t *s, const s_alg_t *a, uint32_t extra, const uint32_t *key)
 {
@@ -394,13 +362,7 @@ static int s_final(sha2_stream_t *s, uint8_t *digest)
     return rc;
 }
 
-/**
- * @brief The key block of an HMAC: the key padded with zeros, or the hash
- *        of the key when it is longer than one block (RFC 2104 section 2).
- *        A long key goes through the engine's key hash function, at most
- *        one LKEY segment of padded blocks per start, and the hash is
- *        left in the KEY segment.
- */
+/** @brief HMAC key block, zero padded or hashed when longer than one block. */
 static int s_hmac_key(const s_alg_t *a, const uint8_t *key, uint32_t key_len, uint32_t *kw)
 {
     uint32_t i;
@@ -442,8 +404,7 @@ static int s_hmac_key(const s_alg_t *a, const uint8_t *key, uint32_t key_len, ui
                 }
                 HASH_LKEY_BUF[w] = v;
             }
-            /* after the first start the state comes back from the KEY
-             * segment, where the last start wrote it */
+            /* Later starts continue from the KEY segment */
             rc = s_run(a->fn_keyhash, n - 1, done == 0 ? HASH_OPT2_IFSTART : 0);
             done += n;
         }
@@ -488,8 +449,7 @@ static int s_hmac_final(sha2_stream_t *s, uint32_t *kw, uint32_t kwords, uint8_t
     /* the inner hash: pass 1 over the key block XOR 0x36 and the message */
     rc = s_finish(s, a, a->block, kw);
     if (rc == SHA_OK) {
-        /* the outer hash: pass 2 over the key block XOR 0x5C and the inner
-         * hash read from HOUT, padded by the engine */
+        /* Outer hash, the engine pads it */
         for (uint32_t i = 0; i < a->st_words; i++) {
             HASH_OUT_BUF[i] = s->state[i];
         }

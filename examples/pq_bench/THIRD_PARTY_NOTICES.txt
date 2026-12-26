@@ -1,0 +1,92 @@
+Third party code in pq_bench
+
+mlkem (folder mlkem)
+  Project   mlkem-native, Post Quantum Cryptography Alliance (Linux Foundation)
+  Source    https://github.com/pq-code-package/mlkem-native, folder mlkem
+  Commit    55394eb6171d3e94b9b258b60aefa90bae3636cb 2026-12-17
+  Licence   Apache-2.0 OR ISC OR MIT, used here under Apache-2.0.
+            Full text in mlkem/LICENSE.
+  Copyright The mlkem-native project authors
+
+mldsa (folder mldsa)
+  Project   mldsa-native, Post Quantum Cryptography Alliance (Linux Foundation)
+  Source    https://github.com/pq-code-package/mldsa-native, folder mldsa
+  Commit    dc29c507bb0d9bae4e6c64b8095dc0518f5c58d2 2026-12-12
+  Licence   Apache-2.0 OR ISC OR MIT, used here under Apache-2.0.
+            Full text in mldsa/LICENSE.
+  Copyright The mldsa-native project authors
+
+Neither project ships a NOTICE file.
+
+Keccak round (rovari_keccak/keccak_rv32.h)
+  Project   XKCP, the eXtended Keccak Code Package, by the Keccak team
+  Source    https://github.com/XKCP/XKCP, lib/low/KeccakP-1600/common/KeccakP-1600-64.macros
+  Commit    79847d2922fff4470ca640dfa9de4fd9ea8be43a 2026-12-10
+  Licence   CC0 1.0. The chi formulas and rotation offsets of the lane
+            complementing round are read from that file by
+            rovari_keccak/gen_keccak_rv32.py, which writes the assembly.
+
+SCE hash engine constants (rovari_keccak/sce_hash_consts.h)
+  Project   xous-core, Baochip and Betrusted
+  Source    https://github.com/betrusted-io/xous-core, libs/bao1x-api/src/sce/combohash.rs,
+            order from bao1x-boot/boot0/src/platform/bao1x/bao1x.rs
+  Licence   Apache-2.0
+  Copyright bunnie and the xous-core contributors
+
+Changed files, each change marked ROVARI in the file
+  mlkem/mlkem_native_config.h      namespace prefix rovari_mlkem768, internal
+                                   functions static, and when main.c asks
+                                   for them the Keccak, NTT, memcpy and
+                                   memset from the rovari folders
+  mlkem/src/common.h               config include made relative to the file
+  mlkem/src/fips202/keccakf1600.c  word at a time byte copy and XOR when
+                                   main.c asks for them
+  mlkem/src/indcpa.c               mlk_gen_matrix hands all entries to
+                                   rovari_bio/xof_streams.h when main.c asks
+                                   for the BIO cores and they are running
+                                   and key generation and encryption start
+                                   the matrix on the cores before the noise
+                                   and the NTTs and collect it after them
+  mlkem/src/kem.c                  decapsulation starts the matrix on the
+                                   cores before its checks, and drops it at
+                                   the end if it was not used
+  mlkem/src/sampling.c             the sampling of one entry from the bytes
+                                   of such a stream, as mlk_poly_rej_uniform
+                                   does it
+  mldsa/mldsa_native_config.h      parameter set 65, namespace prefix
+                                   rovari_mldsa65, internal functions static,
+                                   and when main.c asks for them the Keccak,
+                                   the upstream RV32IM NTT, memcpy and memset
+  mldsa/src/common.h               config include made relative to the file
+  mldsa/src/fips202/keccakf1600.c  word at a time byte copy and XOR when
+                                   main.c asks for them
+  mldsa/src/polyvec_lazy.c         mld_polyvec_matrix_expand_eager hands all
+                                   entries to rovari_bio/xof_streams.h in the
+                                   same way
+  mldsa/src/sign.c                 key generation, signing and verifying
+                                   start the matrix on the cores as soon as
+                                   rho is known, and drop it on the way out
+                                   if it was not used
+  mldsa/src/poly.c                 the sampling of one entry from the bytes
+                                   of such a stream, as mld_poly_uniform
+                                   does it
+
+rovari_ntt/mldsa_rv32im_asm.inc is upstream's mldsa/mldsa_native_asm.S run
+through the preprocessor by rovari_ntt/gen_ntt_asm.py, with the instructions
+untouched.
+
+rovari_kemntt/kem_ntt_rv32.h follows mlkem-native's C NTT and inverse NTT
+and carries its zeta table from mlkem/src/zetas.inc.
+
+rovari_bio/bio_xof.h is a Keccak-f[1600] and SHAKE squeeze program for the
+BIO cores, written for this example by rovari_bio/gen_bio_xof.py from FIPS
+202. It carries no third party code.
+
+mlkem/mlkem_all.c, mlkem/mlkem_all.h, mldsa/mldsa_all.c and mldsa/mldsa_all.h
+were written for this example. They include the libraries once for each
+parameter set, the way the monolithic_build_multilevel examples of
+mlkem-native and mldsa-native do. The two config files take the namespace
+prefix without the number when ROVARI_PQ_ALL_SETS is defined, and their
+memcpy and memset hooks are functions and not macros for the same reason.
+
+Every other file in mlkem and mldsa is as it came from the commits above.

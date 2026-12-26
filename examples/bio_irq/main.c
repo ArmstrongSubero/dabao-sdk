@@ -1,18 +1,8 @@
 /*
- * main.c: BIO interrupt and DMA request test for baoemu
- *
  * Copyright (c) 2026 Armstrong Subero
  * SPDX-License-Identifier: Apache-2.0
  *
- * Core 0 sets BIO event 5 each time the host hands it a token; IRQMASK_0
- * routes event 5 to pioirq0, which the CPU takes through irq array 10.
- * The handler clears the event. Then the irq_edge quirk: in bio_bdma.sv
- * the edge mode line is irq_agg[i] & ~irq_agg_q, which keeps only bit 0 of
- * irq_agg_q, so line 1 in edge mode stays high while line 0's source is
- * low and drops once line 0's source is high. EVMAP routes pioirq0 and
- * pioirq1 back in as DMA requests, so EVSTAT1 shows both lines. Last,
- * EVMAP routes the UART2 transmit event (irq array 5 bit 9, DMA request
- * 57) to BIO event 7 and core 1 waits for it on x30.
+ * BIO interrupt and DMA request test
  */
 
 #include "bao.h"
